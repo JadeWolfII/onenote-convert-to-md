@@ -1,0 +1,17 @@
+# Scratch / throwaway files (see knowledge/temp/README.md)
+knowledge/temp/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# IDE / OS
+.vs/
+.vscode/
+.idea/
+.DS_Store
+
+# Local config with secrets — never commit
+*.local.ini
