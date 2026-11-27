@@ -12,7 +12,9 @@ OBSOLETE (archived into `used or old planned/`).
 
 | # | Plan | Status | High-level | Next step |
 |---|---|---|---|---|
-| 1 | `mvp-cli-export.md` | APPROVED | MVP CLI: Graph OAuth auth, list notebooks, export a notebook to a Markdown tree with attachments | Scaffold `package.json`/`tsconfig`/`src/`, implement Graph auth |
+| 1 | `mvp-cli-export.md` | IN PROGRESS | MVP CLI: Graph OAuth auth, list notebooks, export a notebook to a Markdown tree with attachments | Scaffolded and implemented (zero-dep, Node 22.18+ runs TS directly); 18 tests pass. Next: manual end-to-end run against a real notebook once the Entra app registration exists |
+| 2 | `vscode-extension-gui.md` | DRAFT | VS Code extension wrapping the core: sidebar notebook/section tree with checkboxes, sign-in, export with progress. v1 scope = export + section picker (user decision) | User approves the plan; then propose devDeps install (`typescript`, `@types/vscode`, `esbuild`) for approval and scaffold `vscode-extension/` |
+| 3 | `export-quality-batch-export.md` | DRAFT | Follow-up: frontmatter, link styles (relative/`[[wiki]]`), section groups + subpages, dry-run, conflict policy, export history/diff, page filter, batch multi-notebook export with selection | User approves; core parts can start once #1 is validated, UI parts after #2. Same devDeps approval as #2 |
 
 ## Executed / archived (context only, no action)
 

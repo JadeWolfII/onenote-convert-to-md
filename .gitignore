@@ -1,6 +1,10 @@
 # Scratch / throwaway files (see knowledge/temp/README.md)
 knowledge/temp/
 
+# Node
+node_modules/
+dist/
+
 # Python
 __pycache__/
 *.py[cod]
@@ -15,3 +19,5 @@ venv/
 
 # Local config with secrets — never commit
 *.local.ini
+
+*.code-workspace

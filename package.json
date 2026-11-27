@@ -1,0 +1,22 @@
+{
+  "name": "onenote-convert-to-md",
+  "version": "0.1.0",
+  "description": "CLI that converts OneNote notebooks into Markdown files via the Microsoft Graph API",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "onenote-convert-to-md": "src/cli.ts"
+  },
+  "scripts": {
+    "start": "node src/cli.ts",
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}

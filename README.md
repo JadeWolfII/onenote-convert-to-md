@@ -7,8 +7,9 @@ Markdown file tree.
 
 ## Tech stack
 
-- TypeScript (strict mode), Node.js 20+
-- Microsoft Graph API (OAuth) for OneNote data — `Notes.Read` permission
+- TypeScript (strict mode), Node.js 22.18+ (runs the `.ts` sources directly,
+  no build step, zero runtime dependencies)
+- Microsoft Graph API (OAuth device-code flow) for OneNote data — `Notes.Read` permission
 - `node:test` for tests; conventional commits
 
 ## Repository
@@ -26,11 +27,16 @@ Markdown file tree.
 
 ## Getting started
 
-Prerequisites: Node.js 20+, a Microsoft Entra app registration with the
-`Notes.Read` permission (setup guide in `docs/`).
+Prerequisites: Node.js 22.18+, a Microsoft Entra app registration with the
+`Notes.Read` permission (step-by-step guide in `docs/setup_entra_app.md`).
 
-Build & run (once the MVP lands in `src/`):
+Run (no build step needed — Node runs the TypeScript directly):
 
-- `npm install`
-- `npm run build`
-- `npm start -- --notebook <name> --out ./export`
+- `npm start -- list` — list your OneNote notebooks
+- `npm start -- export --notebook <name|id> --out ./export` — export one notebook
+- `npm test` — run the test suite
+- `npm install && npm run typecheck` — optional, type-checks with `tsc`
+
+Set the app registration's client id via `--client-id` or the
+`ONENOTE_CLIENT_ID` environment variable. The first run opens a device-code
+sign-in; the token is cached in `~/.onenote-convert-to-md/token.json`.
