@@ -1,13 +1,31 @@
 // Exports one OneNote notebook as a tree of Markdown files:
 //
-//   <out>/<notebook>/<section>/<page>.md
-//   <out>/<notebook>/attachments/<image files>
+//   <out>/<notebook>/<section>/<page>.md                  (leaf page)
+//   <out>/<notebook>/<section>/<page>/<page>.md            (page with subpages)
+//   <out>/<notebook>/<section>/<page>/<subpage>.md         (subpage)
+//   <out>/<notebook>/<section>/_images/<page>_<n>.<real ext>
+//   <out>/<notebook>/<section>/_attachments/<original file name>
+//
+// A page with subpages (OneNote `level` > 0) becomes a folder named after
+// the page, containing a same-named `<page>.md` for its own content.
+// Images are named `<page>_<n>` where n is the image's 1-based position in
+// the page; the real extension is sniffed from the downloaded bytes (Graph
+// often serves resources as application/octet-stream). Attachments keep
+// their original file name; on a name clash within a folder a suffix with
+// the abbreviated page name is added (`report_<page>.pdf`). `_images` and
+// `_attachments` live next to the page's own .md file.
 
 import fs from "node:fs/promises";
 import path from "node:path";
-import { extractImageSrcs, htmlToMd } from "./html-to-md.ts";
+import {
+  encodeMdPath,
+  extractAttachmentLinks,
+  extractImageSrcs,
+  htmlToMd,
+} from "./html-to-md.ts";
+import { detectExtension, extFromUrl } from "./filetype.ts";
 import type { OneNoteApi } from "./graph/client.ts";
-import { sanitizeFilename, uniqueName } from "./sanitize.ts";
+import { abbreviateName, sanitizeFilename, uniqueName } from "./sanitize.ts";
 
 export interface ExportOptions {
   /** Notebook name or id. */
@@ -19,25 +37,36 @@ export interface ExportOptions {
 export interface ExportResult {
   notebookDir: string;
   pages: number;
+  images: number;
   attachments: number;
+  /** Pages that failed to export (logged as warnings, skipped). */
+  errors: number;
 }
 
-const EXT_BY_CONTENT_TYPE: Record<string, string> = {
-  "image/png": ".png",
-  "image/jpeg": ".jpg",
-  "image/gif": ".gif",
-  "image/svg+xml": ".svg",
-  "image/webp": ".webp",
-  "image/bmp": ".bmp",
-};
-
-function extFromUrl(url: string): string | null {
+function baseNameFromUrl(url: string): string {
   try {
-    const ext = path.extname(new URL(url).pathname);
-    return /^\.[a-z0-9]{1,5}$/i.test(ext) ? ext : null;
+    const base = path.basename(new URL(url).pathname);
+    // Graph resource URLs end in /content or /$value — not file names.
+    return base && base !== "content" && base !== "$value" ? base : "";
   } catch {
-    return null;
+    return "";
   }
+}
+
+interface PageNode {
+  page: PageMeta;
+  children: PageNode[];
+}
+
+/** Per-directory naming/dedupe state (files, folders, images, attachments). */
+interface DirState {
+  usedNames: Set<string>;
+  usedImages: Set<string>;
+  usedAttachments: Set<string>;
+  imagesDir: string | null;
+  attachmentsDir: string | null;
+  /** href → markdown path, shared within the directory. */
+  attachmentPaths: Map<string, string>;
 }
 
 export async function exportNotebook(
@@ -55,17 +84,30 @@ export async function exportNotebook(
   }
 
   const notebookDir = path.join(opts.outDir, sanitizeFilename(notebook.displayName));
-  const attachmentsDir = path.join(notebookDir, "attachments");
-  await fs.mkdir(attachmentsDir, { recursive: true });
+  await fs.mkdir(notebookDir, { recursive: true });
 
   const usedDirs = new Set<string>();
-  const usedAttachments = new Set<string>();
-  // src → local markdown path, shared across pages so an image used on
-  // several pages is downloaded once.
-  const imagePaths = new Map<string, string>();
-  let imageCounter = 0;
+  const dirStates = new Map<string, DirState>();
+  const stateFor = (dir: string): DirState => {
+    let s = dirStates.get(dir);
+    if (!s) {
+      s = {
+        usedNames: new Set(),
+        usedImages: new Set(),
+        usedAttachments: new Set(),
+        imagesDir: null,
+        attachmentsDir: null,
+        attachmentPaths: new Map(),
+      };
+      dirStates.set(dir, s);
+    }
+    return s;
+  };
+
   let pages = 0;
+  let images = 0;
   let attachments = 0;
+  let errors = 0;
 
   const sections = await api.listSections(notebook.id);
   for (const section of sections) {
@@ -74,43 +116,129 @@ export async function exportNotebook(
       uniqueName(usedDirs, sanitizeFilename(section.displayName)),
     );
     await fs.mkdir(sectionDir, { recursive: true });
-    const usedFiles = new Set<string>();
 
+    // Build the page tree from the flat listing (OneNote orders subpages
+    // right after their parent; `level` is the nesting depth).
+    const roots: PageNode[] = [];
+    const stack: PageNode[] = [];
     for (const page of await api.listPages(section.id)) {
-      const html = await api.getPageHtml(page.id);
+      const node: PageNode = { page, children: [] };
+      const level = Math.max(0, page.level ?? 0);
+      while (stack.length > level) stack.pop();
+      if (stack.length === 0) roots.push(node);
+      else stack[stack.length - 1].children.push(node);
+      stack.push(node);
+    }
 
-      // Download images first so the converter can rewrite them to local paths.
-      for (const src of extractImageSrcs(html)) {
-        if (imagePaths.has(src)) continue;
+    const writePage = async (node: PageNode, dir: string): Promise<void> => {
+      const st = stateFor(dir);
+      const pageBase = uniqueName(st.usedNames, sanitizeFilename(node.page.title || "Untitled"));
+      // A page with subpages becomes a folder with a same-named .md inside.
+      const hasChildren = node.children.length > 0;
+      const pageDir = hasChildren ? path.join(dir, pageBase) : dir;
+      if (hasChildren) {
+        await fs.mkdir(pageDir, { recursive: true });
+        stateFor(pageDir).usedNames.add(pageBase + ".md"); // reserved for the parent's own file
+      }
+      try {
+        await writePageContent(node, pageBase, dir, pageDir, hasChildren);
+      } catch (err) {
+        errors++;
+        log(`warning: could not export page "${node.page.title}": ${(err as Error).message}`);
+      }
+      for (const child of node.children) await writePage(child, pageDir);
+    };
+
+    const writePageContent = async (
+      node: PageNode,
+      pageBase: string,
+      dir: string,
+      pageDir: string,
+      hasChildren: boolean,
+    ): Promise<void> => {
+      const pageState = stateFor(pageDir);
+      const ensureSubdir = async (name: "_images" | "_attachments"): Promise<string> => {
+        const sub = path.join(pageDir, name);
+        await fs.mkdir(sub, { recursive: true });
+        return sub;
+      };
+      const html = await api.getPageHtml(node.page.id);
+
+      // Images first, so the converter can rewrite them to local paths.
+      // src → markdown path for this page.
+      const imagePaths = new Map<string, string>();
+      const srcs = extractImageSrcs(html);
+      for (let i = 0; i < srcs.length; i++) {
+        const src = srcs[i];
         try {
           const { data, contentType } = await api.fetchResource(src);
-          const base = contentType?.split(";")[0].trim().toLowerCase();
-          const ext = (base && EXT_BY_CONTENT_TYPE[base]) || extFromUrl(src) || ".bin";
-          const urlName = extFromUrl(src)
-            ? path.basename(new URL(src).pathname).slice(0, -extFromUrl(src)!.length)
-            : "";
-          const baseName = sanitizeFilename(urlName || `image-${++imageCounter}`);
-          const fileName = uniqueName(usedAttachments, baseName + ext);
-          await fs.writeFile(path.join(attachmentsDir, fileName), data);
-          imagePaths.set(src, `attachments/${fileName}`);
-          attachments++;
+          const ext = detectExtension(data, contentType, src);
+          const fileName = uniqueName(pageState.usedImages, `${pageBase}_${i + 1}${ext}`);
+          pageState.imagesDir ??= await ensureSubdir("_images");
+          await fs.writeFile(path.join(pageState.imagesDir, fileName), data);
+          imagePaths.set(src, encodeMdPath(`_images/${fileName}`));
+          images++;
         } catch (err) {
           log(`warning: could not download image ${src}: ${(err as Error).message}`);
         }
       }
 
-      const md = htmlToMd(html, {
+      // Attachments (<object data-attachment>/resource links): keep the
+      // original file name from the HTML when it has an extension (OneNote's
+      // name is authoritative — Graph often serves these as octet-stream);
+      // otherwise append the sniffed extension. On a clash, insert the
+      // abbreviated page name before the extension.
+      for (const { href, text } of extractAttachmentLinks(html)) {
+        if (pageState.attachmentPaths.has(href)) continue;
+        try {
+          const { data, contentType } = await api.fetchResource(href);
+          const urlName = baseNameFromUrl(href);
+          const urlExt = extFromUrl(href);
+          const textExt = path.extname(text);
+          let candidate: string;
+          if (text && textExt) candidate = sanitizeFilename(text);
+          else if (urlName && urlExt) candidate = sanitizeFilename(urlName);
+          else {
+            const stem = sanitizeFilename(urlName || text) || "attachment";
+            candidate = `${stem}${detectExtension(data, contentType, href)}`;
+          }
+          if (pageState.usedAttachments.has(candidate)) {
+            const ext = path.extname(candidate);
+            candidate = `${candidate.slice(0, -ext.length)}_${abbreviateName(pageBase)}${ext}`;
+          }
+          const fileName = uniqueName(pageState.usedAttachments, candidate);
+          pageState.attachmentsDir ??= await ensureSubdir("_attachments");
+          await fs.writeFile(path.join(pageState.attachmentsDir, fileName), data);
+          pageState.attachmentPaths.set(href, encodeMdPath(`_attachments/${fileName}`));
+          attachments++;
+        } catch (err) {
+          log(`warning: could not download attachment ${href}: ${(err as Error).message}`);
+        }
+      }
+
+      let md = htmlToMd(html, {
         imageResolver: (src, alt) => {
           const local = imagePaths.get(src);
           return local ? `![${alt}](${local})` : null;
         },
-      });
-      const fileName = uniqueName(usedFiles, sanitizeFilename(page.title || "Untitled")) + ".md";
-      await fs.writeFile(path.join(sectionDir, fileName), md.trim() + "\n", "utf8");
+        // Downloaded attachments are hoisted to a trailing "## Attachments"
+        // section; the inline spot keeps a cross-link.
+        attachmentResolver: (href) => pageState.attachmentPaths.get(href) ?? null,
+      }).trim();
+      // Title: prepend the page title as H1 unless the body already starts
+      // with a heading (OneNote renders the title in the body when shown).
+      const displayTitle = node.page.title?.trim() || "Untitled";
+      if (!md.startsWith("# ")) md = `# ${displayTitle}` + (md ? `\n\n${md}` : "");
+      const relFile = hasChildren
+        ? path.join(pageBase, pageBase + ".md")
+        : pageBase + ".md";
+      await fs.writeFile(path.join(dir, relFile), md + "\n", "utf8");
       pages++;
-      log(`exported ${path.relative(notebookDir, path.join(sectionDir, fileName))}`);
-    }
+      log(`exported ${path.relative(notebookDir, path.join(dir, relFile))}`);
+    };
+
+    for (const root of roots) await writePage(root, sectionDir);
   }
 
-  return { notebookDir, pages, attachments };
+  return { notebookDir, pages, images, attachments, errors };
 }

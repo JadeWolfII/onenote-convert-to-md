@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { extractImageSrcs, htmlToMd } from "../src/html-to-md.ts";
+import { encodeMdPath, extractAttachmentLinks, extractImageSrcs, htmlToMd } from "../src/html-to-md.ts";
 
 test("headings, paragraph and inline formatting", () => {
   const html = `<html><head><title>T</title></head><body>
@@ -42,6 +42,109 @@ test("images use the resolver and fall back to the original src", () => {
 test("extractImageSrcs returns unique srcs", () => {
   const html = `<img src="a"/><div><img src="b"/></div><img src="a"/>`;
   assert.deepEqual(extractImageSrcs(html), ["a", "b"]);
+});
+
+test("links use the resolver and fall back to the original href", () => {
+  const html = `<p><a href="https://graph.example/onenote/resources/r1/content">report.pdf</a> and <a href="https://example.com">web</a></p>`;
+  const md = htmlToMd(html, {
+    linkResolver: (href, text) =>
+      href.includes("/resources/") ? `[${text}](_attachments/report.pdf)` : null,
+  });
+  assert.equal(md, "[report.pdf](_attachments/report.pdf) and [web](https://example.com)");
+});
+
+test("encodeMdPath percent-encodes link targets but keeps slashes", () => {
+  assert.equal(encodeMdPath("_images/Plex problem_1.png"), "_images/Plex%20problem_1.png");
+  assert.equal(
+    encodeMdPath("_attachments/report (final)#2.pdf"),
+    "_attachments/report%20%28final%29%232.pdf",
+  );
+  assert.equal(encodeMdPath("_images/plain_1.png"), "_images/plain_1.png");
+});
+
+test("object attachments render as links via the resolver", () => {
+  const html = `<p>Files: <object data-attachment="stocks.txt" type="text/plain" data="https://graph.example/onenote/resources/r9/$value"/> and <object data-attachment="other.bin" data="https://example.com/x"/></p>`;
+  const md = htmlToMd(html, {
+    linkResolver: (href, text) =>
+      href.includes("/resources/") ? `[${text}](_attachments/${text})` : null,
+  });
+  assert.equal(
+    md,
+    "Files: [stocks.txt](_attachments/stocks.txt) and [other.bin](https://example.com/x)",
+  );
+});
+
+test("attachmentResolver hoists attachments to a trailing section, inline keeps a cross-link", () => {
+  const html = `<p>See <object data-attachment="a.txt" data="https://graph.example/onenote/resources/r1/$value"/> and <a href="https://graph.example/onenote/resources/r2/content">b.pdf</a>.</p><p><object data-attachment="a.txt" data="https://graph.example/onenote/resources/r1/$value"/></p><p><a href="https://example.com">web</a></p>`;
+  const md = htmlToMd(html, {
+    attachmentResolver: (href) =>
+      href.includes("r1")
+        ? "_attachments/a.txt"
+        : href.includes("r2")
+          ? "_attachments/b.pdf"
+          : null,
+  });
+  // the paragraph containing only the repeated attachment is dropped —
+  // the Attachments section already lists it
+  assert.equal(
+    md,
+    "See [a.txt](#attachments) and [b.pdf](#attachments).\n\n[web](https://example.com)\n\n## Attachments\n\n- [a.txt](_attachments/a.txt)\n- [b.pdf](_attachments/b.pdf)",
+  );
+});
+
+test("paragraph with only an attachment and no text is dropped", () => {
+  const html = `<p>text</p><p><object data-attachment="a.txt" data="https://graph.example/onenote/resources/r1/$value"/></p>`;
+  const md = htmlToMd(html, {
+    attachmentResolver: (href) => (href.includes("r1") ? "_attachments/a.txt" : null),
+  });
+  assert.equal(md, "text\n\n## Attachments\n\n- [a.txt](_attachments/a.txt)");
+});
+
+test("OneNote to-do items (data-tag) become Markdown task list items", () => {
+  const html = `<div style="position:absolute;top:1px"><p data-tag="to-do">Buy milk</p><p data-tag="to-do:completed">Done thing</p><p>normal para</p></div>`;
+  assert.equal(htmlToMd(html), "- [ ] Buy milk\n- [x] Done thing\n\nnormal para");
+  const inList = `<ul><li data-tag="to-do:completed"><p>done</p></li><li><p>plain</p></li></ul>`;
+  assert.equal(htmlToMd(inList), "- [x] done\n- plain");
+});
+
+test("runs of 3+ single-line plain paragraphs are tightened (unmarked lists)", () => {
+  assert.equal(
+    htmlToMd(`<p>Warcraft</p><p>Novy Tomb raider</p><p>Prince of Persia</p>`),
+    "Warcraft\nNovy Tomb raider\nPrince of Persia",
+  );
+  // runs of only 2 stay normal paragraphs; headings/images/links excluded
+  assert.equal(
+    htmlToMd(`<h1>T</h1><p>a</p><p>b</p><p>c</p><p><img src="x" alt="i"/></p><p>see [x](y)</p>`),
+    "# T\n\na\nb\nc\n\n![i](x)\n\nsee \\[x\\](y)",
+  );
+  assert.equal(htmlToMd(`<p>one</p><p>two</p>`), "one\n\ntwo");
+});
+
+test("absolutely positioned OneNote blocks render as separate paragraphs with --- separators", () => {
+  const html = `<div style="position:absolute;left:1px;top:1px"><span>block A</span></div><p>text <span style="position:absolute;top:9px">block B</span> tail</p>`;
+  // no leading separator before the first block
+  assert.equal(htmlToMd(html), "block A\n\ntext\n\n---\n\nblock B\n\ntail");
+});
+
+test("list items stay tight even when split across positioned blocks", () => {
+  const html = `<div style="position:absolute;top:1px"><ul><li>a</li><li>b</li></ul></div><div style="position:absolute;top:50px"><ul><li>c</li></ul></div>`;
+  assert.equal(htmlToMd(html), "- a\n- b\n- c");
+});
+
+test("whitespace runs in text collapse to single spaces", () => {
+  assert.equal(htmlToMd(`<p>a\t\t\n   b   c</p>`), "a b c");
+  assert.equal(htmlToMd(`<div>x</div>\n\n  \t\n<div>y</div>`), "x\n\ny");
+  // pre keeps its whitespace
+  assert.equal(htmlToMd(`<pre>a\t\tb</pre>`), "```\na\t\tb\n```");
+});
+
+test("extractAttachmentLinks finds <a> and <object> resource links, in order", () => {
+  const html = `<p><a href="https://example.com/page">web</a> <a href="https://graph.example/onenote/resources/r2/content">b.pdf</a><object data-attachment="a.json" data="https://graph.example/onenote/resources/r1/$value"/><a href="https://graph.example/onenote/resources/r2/content">b.pdf again</a></p>`;
+  assert.deepEqual(extractAttachmentLinks(html), [
+    { href: "https://graph.example/onenote/resources/r2/content", text: "b.pdf" },
+    { href: "https://graph.example/onenote/resources/r1/$value", text: "a.json" },
+  ]);
+  assert.deepEqual(extractAttachmentLinks(`<a href="onenote:#page">x</a>`), []);
 });
 
 test("table becomes a pipe table", () => {

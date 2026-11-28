@@ -1,0 +1,116 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { GraphClient } from "../src/graph/client.ts";
+
+test("GraphClient retries 429 responses honoring Retry-After, then succeeds", async () => {
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    if (calls <= 2) {
+      return new Response("throttled", {
+        status: 429,
+        statusText: "Too Many Requests",
+        headers: { "retry-after": "0" },
+      });
+    }
+    return new Response(JSON.stringify({ value: [{ id: "nb-1", displayName: "Work" }] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+  try {
+    const client = new GraphClient(async () => "token", { retryBaseMs: 1 });
+    const notebooks = await client.listNotebooks();
+    assert.deepEqual(notebooks, [{ id: "nb-1", displayName: "Work" }]);
+    assert.equal(calls, 3);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("onRetry is called with the wait time", async () => {
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  const retries: number[] = [];
+  globalThis.fetch = (async () => {
+    calls++;
+    if (calls === 1) {
+      return new Response("throttled", {
+        status: 429,
+        headers: { "retry-after": "5" }, // Retry-After wins over backoff
+      });
+    }
+    return new Response(JSON.stringify({ value: [] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+  try {
+    const client = new GraphClient(async () => "token", {
+      retryBaseMs: 1,
+      onRetry: (info) => retries.push(info.waitMs),
+    });
+    await client.listNotebooks();
+    assert.deepEqual(retries, [5000]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("GraphClient gives up after the retry budget and throws", async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response("throttled", { status: 429, statusText: "Too Many Requests" })) as typeof fetch;
+  try {
+    const client = new GraphClient(async () => "token", { retryBaseMs: 1 });
+    await assert.rejects(client.listNotebooks(), /429 Too Many Requests/);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("listPages fills level via server-side $filter probes", async () => {
+  const realFetch = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = (async (url: string | URL) => {
+    const u = String(url);
+    calls.push(u);
+    if (u.includes("$filter=level ge 1")) {
+      return new Response(JSON.stringify({ value: [{ id: "p-2" }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (u.includes("$filter=level eq 1")) {
+      return new Response(JSON.stringify({ value: [{ id: "p-2" }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    if (u.includes("$filter=level eq 2")) {
+      return new Response(JSON.stringify({ value: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response(
+      JSON.stringify({ value: [{ id: "p-1", title: "A" }, { id: "p-2", title: "B" }] }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  }) as typeof fetch;
+  try {
+    const client = new GraphClient(async () => "token", { retryBaseMs: 1 });
+    const pages = await client.listPages("s-1");
+    assert.deepEqual(pages, [
+      { id: "p-1", title: "A" },
+      { id: "p-2", title: "B", level: 1 },
+    ]);
+    assert.ok(calls.some((u) => u.includes("$filter=level ge 1"))); // subpage check first
+    assert.ok(calls.some((u) => u.includes("$filter=level eq 1")));
+    assert.ok(calls.some((u) => u.includes("$filter=level eq 2"))); // probe stops at first empty level
+    assert.ok(!calls.some((u) => u.includes("$filter=level eq 3")));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

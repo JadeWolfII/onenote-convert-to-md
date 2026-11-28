@@ -15,14 +15,32 @@ export interface OneNoteApi {
   fetchResource(url: string): Promise<{ data: Buffer; contentType: string | null }>;
 }
 
+export interface RetryInfo {
+  url: string;
+  attempt: number;
+  status: number;
+  waitMs: number;
+}
+
 export class GraphClient implements OneNoteApi {
   private readonly getToken: () => Promise<string>;
+  /** Base delay for retries (ms); waits grow 2^attempt × this, or Retry-After. */
+  private readonly retryBaseMs: number;
+  private readonly maxRetries: number;
+  private readonly onRetry?: (info: RetryInfo) => void;
 
-  constructor(getToken: () => Promise<string>) {
+  constructor(
+    getToken: () => Promise<string>,
+    opts: { retryBaseMs?: number; maxRetries?: number; onRetry?: (info: RetryInfo) => void } = {},
+  ) {
     this.getToken = getToken;
+    this.retryBaseMs = opts.retryBaseMs ?? 2000;
+    this.maxRetries = opts.maxRetries ?? 8;
+    this.onRetry = opts.onRetry;
   }
 
-  private async request<T>(url: string, accept?: string, retries = 3): Promise<T> {
+  /** fetch with retry/backoff on 429 and 5xx, honoring the Retry-After header. */
+  private async fetchWithRetry(url: string, accept?: string): Promise<Response> {
     for (let attempt = 1; ; attempt++) {
       const res = await fetch(url, {
         headers: {
@@ -30,17 +48,26 @@ export class GraphClient implements OneNoteApi {
           ...(accept ? { Accept: accept } : {}),
         },
       });
-      if (res.ok) {
-        return (accept ? res.text() : res.json()) as Promise<T>;
-      }
-      if ((res.status === 429 || res.status >= 500) && attempt < retries) {
+      if (res.ok) return res;
+      if ((res.status === 429 || res.status >= 500) && attempt < this.maxRetries) {
         const retryAfter = Number(res.headers.get("retry-after")) || 0;
-        await sleep((retryAfter > 0 ? retryAfter : 2 ** attempt) * 1000);
+        const backoff = this.retryBaseMs * 2 ** (attempt - 1);
+        const waitMs = Math.min(Math.max(retryAfter * 1000, backoff), 120_000);
+        this.onRetry?.({ url, attempt, status: res.status, waitMs });
+        await sleep(waitMs);
         continue;
       }
-      const detail = (await res.text().catch(() => "")).slice(0, 300);
-      throw new Error(`Graph request failed: ${res.status} ${res.statusText} ${url}\n${detail}`);
+      return res; // let the caller produce the error
     }
+  }
+
+  private async request<T>(url: string, accept?: string): Promise<T> {
+    const res = await this.fetchWithRetry(url, accept);
+    if (res.ok) {
+      return (accept ? res.text() : res.json()) as Promise<T>;
+    }
+    const detail = (await res.text().catch(() => "")).slice(0, 300);
+    throw new Error(`Graph request failed: ${res.status} ${res.statusText} ${url}\n${detail}`);
   }
 
   /** Follows @odata.nextLink pagination. */
@@ -66,9 +93,32 @@ export class GraphClient implements OneNoteApi {
   }
 
   listPages(sectionId: string): Promise<PageMeta[]> {
-    return this.paged<PageMeta>(
+    return this.listPagesWithLevels(sectionId);
+  }
+
+  /**
+   * Pages in hierarchy order, with `level` filled in. The `level` property
+   * is not serialized in page responses for consumer (MSA) accounts, but it
+   * can be filtered on server-side — so probe each level until empty.
+   */
+  private async listPagesWithLevels(sectionId: string): Promise<PageMeta[]> {
+    const pages = await this.paged<PageMeta>(
       `${GRAPH}/me/onenote/sections/${sectionId}/pages?$select=id,title&$orderby=order`,
     );
+    // Skip probing entirely when the section has no subpages at all.
+    const anySub = await this.paged<PageMeta>(
+      `${GRAPH}/me/onenote/sections/${sectionId}/pages?$filter=level ge 1&$select=id&$top=1`,
+    );
+    if (anySub.length === 0) return pages;
+    for (let level = 1; level <= 10; level++) {
+      const atLevel = await this.paged<PageMeta>(
+        `${GRAPH}/me/onenote/sections/${sectionId}/pages?$filter=level eq ${level}&$select=id`,
+      );
+      if (atLevel.length === 0) break;
+      const ids = new Set(atLevel.map((p) => p.id));
+      for (const p of pages) if (ids.has(p.id)) p.level = level;
+    }
+    return pages;
   }
 
   getPageHtml(pageId: string): Promise<string> {
@@ -76,9 +126,7 @@ export class GraphClient implements OneNoteApi {
   }
 
   async fetchResource(url: string): Promise<{ data: Buffer; contentType: string | null }> {
-    const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${await this.getToken()}` },
-    });
+    const res = await this.fetchWithRetry(url);
     if (!res.ok) {
       throw new Error(`Resource download failed: ${res.status} ${res.statusText} ${url}`);
     }

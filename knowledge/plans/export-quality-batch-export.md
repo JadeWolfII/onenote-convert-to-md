@@ -30,10 +30,14 @@ checkboxes and commands; the CLI gets matching flags.
    - Walk section groups recursively (`GET /notebooks/{id}/sectionGroups`,
      groups can nest; sections can live in groups) — output folders mirror
      the group nesting, names deduped per level.
-   - Preserve subpages: use the page `level` property to nest pages (folder
-     per subpage, or heading level — decide during implementation, validate
-     against a real notebook).
-   - Extend `listPages` `$select` with `createdDateTime,lastModifiedDateTime,level`.
+   - ~~Preserve subpages~~ **done in the MVP (2026-11-28)**: pages nest via
+     the page `level` — a page with subpages becomes a folder with a
+     same-named `<page>.md` inside (`General/Basic info/Basic info.md`,
+     `…/Git.md`). Gotcha found on live data: for consumer (MSA) accounts
+     Graph never serializes `level`/`order` in page responses, but
+     `$filter=level eq N` works server-side — `listPages` probes levels
+     1..10 and fills `level` in. Validated on the real Work notebook.
+   - Extend `listPages` `$select` with `createdDateTime,lastModifiedDateTime`.
    - Tests: fake API with nested groups + leveled pages → expected tree.
 2. **Core: frontmatter + links**
    - YAML frontmatter per page (hand-rolled emitter, no yaml dep):
@@ -45,6 +49,19 @@ checkboxes and commands; the CLI gets matching flags.
      `onenote:` links are left as-is.
    - Tests: fixtures for frontmatter escaping, id→path rewriting, wiki-link
      style, unknown links untouched.
+2b. **Core: formatting fidelity** (added 2026-11-28 with the user — current
+    renderer covers headings, bold/italic/underline/strike (tags + CSS),
+    links, images, lists incl. task lists, tables, blockquote, code, hr;
+    OneNote extras to map):
+   - Highlight (`background-color` on spans) → `==text==` (or `<mark>`
+     behind an option).
+   - Text color (`color:`) → `<span style="color:…">` HTML passthrough.
+   - Callout/note boxes (backgrounded divs) → `> [!NOTE]`-style blockquote.
+   - Sub/superscript (`vertical-align: super|sub`) → `<sub>`/`<sup>`.
+   - Indentation (`margin-left` levels) → nested list indentation.
+   - Equations (OMML) → keep as embedded image; optional LaTeX later.
+   - Decide per-item when implementing; validate against real pages.
+   - Tests: HTML fixtures per mapping.
 3. **Core: export options + history**
    - `exportNotebook` options object: `frontmatter?: boolean`,
      `linkStyle?: "relative" | "wikilinks"`, `onConflict?: "skip" |

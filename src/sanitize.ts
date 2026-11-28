@@ -13,6 +13,16 @@ export function sanitizeFilename(name: string): string {
 }
 
 /**
+ * Short form of a name for collision suffixes: sanitized and truncated to
+ * `max` characters (e.g. "Meeting notes-2" with max 12 → "Meeting not").
+ */
+export function abbreviateName(name: string, max = 20): string {
+  const cleaned = sanitizeFilename(name);
+  const cut = cleaned.length > max ? cleaned.slice(0, max).trim() : cleaned;
+  return cut || "note";
+}
+
+/**
  * Returns `base` if unused, otherwise `base-2`, `base-3`, ... and records
  * the returned name in `used`.
  */

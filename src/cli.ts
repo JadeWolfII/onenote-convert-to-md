@@ -80,13 +80,18 @@ async function main(): Promise<void> {
     );
   }
 
-  const client = new GraphClient(() =>
-    getAccessToken(clientId, (info) => {
-      console.log(
-        info.message ??
-          `To sign in, open ${info.verificationUri} and enter code ${info.userCode}`,
-      );
-    }),
+  const client = new GraphClient(
+    () =>
+      getAccessToken(clientId, (info) => {
+        console.log(
+          info.message ??
+            `To sign in, open ${info.verificationUri} and enter code ${info.userCode}`,
+        );
+      }),
+    {
+      onRetry: ({ attempt, status, waitMs }) =>
+        console.log(`Graph ${status} — retry ${attempt} in ${(waitMs / 1000).toFixed(1)}s…`),
+    },
   );
 
   if (args.command === "list") {
@@ -110,7 +115,10 @@ async function main(): Promise<void> {
     log: (m) => console.log(m),
   });
   console.log(
-    `Done: ${result.pages} page(s), ${result.attachments} attachment(s) → ${result.notebookDir}`,
+    `Done: ${result.pages} page(s), ${result.images} image(s), ` +
+      `${result.attachments} attachment(s)` +
+      (result.errors ? `, ${result.errors} page(s) FAILED (see warnings)` : "") +
+      ` → ${result.notebookDir}`,
   );
 }
 

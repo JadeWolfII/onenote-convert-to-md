@@ -20,4 +20,8 @@ venv/
 # Local config with secrets — never commit
 *.local.ini
 
+# VS Code workspace
 *.code-workspace
+
+# Exports
+export/

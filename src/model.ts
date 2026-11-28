@@ -13,6 +13,8 @@ export interface Section {
 export interface PageMeta {
   id: string;
   title: string;
+  /** Subpage depth: 0 = top-level page, 1 = subpage of the preceding level-0 page, ... */
+  level?: number;
 }
 
 export interface TokenData {
