@@ -211,7 +211,15 @@ function wrap(text: string, style: Style): string {
 }
 
 function renderChildren(children: Node[], opts: MdOptions): string {
-  return children.map((c) => render(c, opts)).join("");
+  let out = "";
+  for (const child of children) {
+    let r = render(child, opts);
+    // Text right after a block-level sibling: its leading whitespace is
+    // inter-tag noise, not indentation — drop it.
+    if (child.type === "text" && /\n\n$/.test(out)) r = r.replace(/^[ \t]+/, "");
+    out += r;
+  }
+  return out;
 }
 
 function rawText(node: Node): string {
@@ -236,9 +244,15 @@ function renderList(el: Element, opts: MdOptions): string {
     const toDo = /^to-do(:completed)?$/i.exec(tag);
     let marker = ordered ? `${start + idx}. ` : "- ";
     if (toDo) marker += /completed/i.test(toDo[1] ?? "") ? "[x] " : "[ ] ";
+    // Normalize item content: drop blank/whitespace-only lines (OneNote
+    // emits whitespace-only text nodes around nested lists) but keep the
+    // leading indent of nested list markers, then re-indent uniformly below.
     let content = renderChildren(li.children, opts)
-      .replace(/^\n+|\n+$/g, "")
-      .replace(/\n{2,}/g, "\n");
+      .replace(/^\n+/, "")
+      .split("\n")
+      .filter((l) => l.trim() !== "")
+      .map((l) => l.replace(/[ \t]+$/, ""))
+      .join("\n");
     if (toDo) content = content.replace(/^- \[[ x]\] /, ""); // child <p> already emitted one
     const pad = " ".repeat(marker.length);
     return `${marker}${content.split("\n").join(`\n${pad}`)}`;
@@ -295,7 +309,10 @@ function render(node: Node, opts: MdOptions): string {
       return "\n\n---\n\n";
     case "img": {
       const src = el.attrs["src"] ?? "";
-      const alt = el.attrs["alt"] ?? "";
+      // OneNote fills alt with OCR output ("Machine generated alternative
+      // text: …") — that is noise, not a real caption: drop it.
+      const rawAlt = el.attrs["alt"] ?? "";
+      const alt = /^machine generated alternative text/i.test(rawAlt.trim()) ? "" : rawAlt;
       if (!src) return alt ? escapeMd(alt) : "";
       const resolved = opts.imageResolver?.(src, alt);
       return resolved ?? `![${alt}](${src})`;
@@ -344,14 +361,14 @@ function render(node: Node, opts: MdOptions): string {
   // previous block by a horizontal line, even for inline tags.
   const positioned = /position\s*:\s*(absolute|fixed)/i.test(el.attrs["style"] ?? "");
   if (positioned) {
-    const inner = renderChildren(el.children, opts).trim();
+    const inner = blockInner(el, opts);
     // A block that contains only attachment cross-links adds nothing — the
     // trailing "## Attachments" section already lists them.
     if (!inner || ATTACHMENT_LINK_ONLY.test(inner)) return "";
     return `\n\n---\n\n${inner}\n\n`;
   }
   if (BLOCK.has(el.name)) {
-    const inner = renderChildren(el.children, opts).trim();
+    const inner = blockInner(el, opts);
     if (!inner || ATTACHMENT_LINK_ONLY.test(inner)) return "";
     return `\n\n${inner}\n\n`;
   }
@@ -363,15 +380,84 @@ function render(node: Node, opts: MdOptions): string {
 /** Matches a block consisting solely of hoisted-attachment cross-links. */
 const ATTACHMENT_LINK_ONLY = /^(?:\[[^\]]*\]\(#attachments\)\s*)+$/;
 
+/**
+ * Leading indentation (spaces) of a block's first content text node — OneNote
+ * uses literal leading spaces for visual indentation (e.g. SQL continuation
+ * lines); inter-tag noise (`\r\n\t`) has no spaces left after stripping
+ * newlines/tabs, so it is not mistaken for indentation.
+ */
+function leadingContentIndent(el: Element): string {
+  const firstText = (node: Node): string | null => {
+    for (const child of node.children) {
+      if (child.type === "text") {
+        if (/\S/.test(child.text)) {
+          const m = /^[ \t]+/.exec(child.text);
+          return m ? m[0].replace(/[\r\n\t]/g, "") : "";
+        }
+      } else {
+        const found = firstText(child);
+        if (found !== null) return found;
+      }
+    }
+    return null;
+  };
+  return firstText(el) ?? "";
+}
+
+/** Rendered inner text of a block, with its intentional leading indent kept. */
+function blockInner(el: Element, opts: MdOptions): string {
+  const inner = renderContainerChildren(el, opts).trim();
+  if (!inner) return "";
+  const indent = leadingContentIndent(el);
+  return indent ? indent + inner : inner;
+}
+
+/**
+ * Render a block's children. In OneNote, plain paragraphs that follow a list
+ * inside the same positioned block are visually continuation text of that
+ * list (Graph's HTML flattens them out of the <li>s) — render them as
+ * indented lines right after the list instead of top-level paragraphs.
+ */
+function renderContainerChildren(el: Element, opts: MdOptions): string {
+  const kids = el.children;
+  let lastList = -1;
+  kids.forEach((c, i) => {
+    if (c.type === "element" && (c.name === "ul" || c.name === "ol")) lastList = i;
+  });
+  if (lastList < 0) return renderChildren(kids, opts);
+  let out = "";
+  for (let i = 0; i <= lastList; i++) out += render(kids[i], opts);
+  // Continuation run: <p>/<br> elements after the list — OneNote shows them
+  // indented under the list; render as tight indented lines (br = blank line).
+  const lines: string[] = [];
+  for (let i = lastList + 1; i < kids.length; i++) {
+    const c = kids[i];
+    if (c.type === "element" && c.name === "br") {
+      lines.push("");
+      continue;
+    }
+    if (c.type === "element" && c.name === "p") {
+      const inner = blockInner(c, opts);
+      if (inner) lines.push(...inner.split("\n").map((l) => (l ? "  " + l : l)));
+      continue;
+    }
+    out += render(c, opts);
+  }
+  if (lines.length > 0) out += "\n" + lines.join("\n") + "\n";
+  return out;
+}
+
 function cleanup(md: string): string {
   md = md
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
-    .replace(/\n{2,}[ \t]+/g, "\n\n") // no indentation at paragraph starts
+    // (paragraph-start indentation is preserved on purpose — blockInner
+    // keeps the leading spaces of a block's first content line)
     // OneNote may split a list into several blocks — keep items tight:
-    // no blank line or --- separator between consecutive list items.
-    .replace(/((?:[-*+]|\d+[.)]) [^\n]*)\n{2,}(?=(?:[-*+]|\d+[.)]) )/g, "$1\n")
-    .replace(/((?:[-*+]|\d+[.)]) [^\n]*)\n\n---\n\n(?=(?:[-*+]|\d+[.)]) )/g, "$1\n")
+    // no blank line or --- separator between consecutive list items
+    // (a nested item may be indented).
+    .replace(/^((?:[-*+]|\d+[.)]) [^\n]*)\n{2,}(?=^[ \t]*(?:[-*+]|\d+[.)]) )/gm, "$1\n")
+    .replace(/^((?:[-*+]|\d+[.)]) [^\n]*)\n\n---\n\n(?=^[ \t]*(?:[-*+]|\d+[.)]) )/gm, "$1\n")
     .replace(/(?:---\n\n){2,}/g, "---\n\n")
     .trim()
     .replace(/^---\n\n/, ""); // no separator before the first block
@@ -382,6 +468,7 @@ function cleanup(md: string): string {
   // excluded.
   const mergeable = (b: string) =>
     !b.includes("\n") &&
+    !/^[ \t]/.test(b) && // indented lines keep their own paragraph
     !/^(?:#|[-*+] |\d+[.)] |---|!\[)/.test(b) &&
     !b.includes("](#");
   const out: string[] = [];

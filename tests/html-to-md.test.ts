@@ -20,6 +20,16 @@ test("unordered and nested lists", () => {
   assert.equal(htmlToMd(html), "- a\n- b\n  - b1\n  - b2");
 });
 
+test("nested lists with OneNote-style whitespace between tags stay nested", () => {
+  const html = `<ul>\r\n<li><p>parent</p>\r\n<ul>\r\n<li>child1</li>\r\n<li>child2</li>\r\n</ul></li>\r\n<li>top</li>\r\n</ul>`;
+  assert.equal(htmlToMd(html), "- parent\n  - child1\n  - child2\n- top");
+});
+
+test("three levels of nesting indent recursively", () => {
+  const html = `<ul><li>a<ul><li>b<ul><li>c</li><li>d</li></ul></li></ul></li></ul>`;
+  assert.equal(htmlToMd(html), "- a\n  - b\n    - c\n    - d");
+});
+
 test("ordered list with start attribute", () => {
   const html = `<ol start="3"><li>x</li><li>y</li></ol>`;
   assert.equal(htmlToMd(html), "3. x\n4. y");
@@ -28,6 +38,15 @@ test("ordered list with start attribute", () => {
 test("links", () => {
   const html = `<p>See <a href="https://example.com/page">the docs</a>.</p>`;
   assert.equal(htmlToMd(html), "See [the docs](https://example.com/page).");
+});
+
+test("OCR alt text (\"Machine generated alternative text\") is dropped", () => {
+  const ocr = `Machine generated alternative text: company pc (2FR) ompany METSABOARD ...`;
+  const html = `<p><img src="https://graph.example/r1/content" alt="${ocr}"/> <img src="https://graph.example/r2/content" alt="real caption"/></p>`;
+  const md = htmlToMd(html, {
+    imageResolver: (src, alt) => `![${alt}](_images/x.png)`,
+  });
+  assert.equal(md, "![](_images/x.png) ![real caption](_images/x.png)");
 });
 
 test("images use the resolver and fall back to the original src", () => {
@@ -105,6 +124,22 @@ test("OneNote to-do items (data-tag) become Markdown task list items", () => {
   assert.equal(htmlToMd(html), "- [ ] Buy milk\n- [x] Done thing\n\nnormal para");
   const inList = `<ul><li data-tag="to-do:completed"><p>done</p></li><li><p>plain</p></li></ul>`;
   assert.equal(htmlToMd(inList), "- [x] done\n- plain");
+});
+
+test("paragraphs following a list in the same block become indented continuation lines", () => {
+  const html = `<div style="position:absolute;top:1px"><ul><li>New:</li><li>item</li></ul><p>CREATE MEMBER X</p><p>    + detail</p><br /><p>after blank</p></div>`;
+  assert.equal(
+    htmlToMd(html),
+    "- New:\n- item\n\n  CREATE MEMBER X\n      + detail\n\n  after blank",
+  );
+});
+
+test("leading indentation of a paragraph's first line is preserved", () => {
+  const html = `<p>[Measures].[Bottom Waste (t)]</p><p>    + [Measures].[Slab Waste (t)]</p><p>    + [Measures].[Pulp (t)]</p><p>plain</p>`;
+  assert.equal(
+    htmlToMd(html),
+    "\\[Measures\\].\\[Bottom Waste (t)\\]\n\n    + \\[Measures\\].\\[Slab Waste (t)\\]\n\n    + \\[Measures\\].\\[Pulp (t)\\]\n\nplain",
+  );
 });
 
 test("runs of 3+ single-line plain paragraphs are tightened (unmarked lists)", () => {
