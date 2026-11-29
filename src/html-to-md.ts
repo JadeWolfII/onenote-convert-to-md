@@ -177,6 +177,20 @@ function escapeMd(text: string): string {
   return text.replace(/([\\`*_[\]])/g, "\\$1");
 }
 
+/**
+ * Normalize a text node: whitespace runs containing a newline are inter-tag
+ * noise and collapse to one space (as do runs at the node's edges); a run of
+ * 2+ literal spaces between words is intentional OneNote alignment — keep it
+ * visible in Markdown as &nbsp; entities, since renderers collapse plain
+ * spaces.
+ */
+function normalizeText(text: string): string {
+  const collapsed = text.replace(/\s*\n\s*/g, " ").replace(/^ +| +$/g, " ");
+  return escapeMd(collapsed)
+    .replace(/\u00A0/g, "&nbsp;") // OneNote encodes indent/blank lines as &#160;
+    .replace(/(?<=\S) {2,}(?=\S)/g, (m) => "&nbsp;".repeat(m.length));
+}
+
 interface Style {
   bold: boolean;
   italic: boolean;
@@ -254,7 +268,11 @@ function renderList(el: Element, opts: MdOptions): string {
       .map((l) => l.replace(/[ \t]+$/, ""))
       .join("\n");
     if (toDo) content = content.replace(/^- \[[ x]\] /, ""); // child <p> already emitted one
-    const pad = " ".repeat(marker.length);
+    // Cap the continuation indent at 4: a task marker `- [ ] ` is 6 wide, but
+    // task-list content starts at column 2, so a 6-space indent under a to-do
+    // item is an indented code block in Markdown — Obsidian would not nest
+    // the child list. 2–4 spaces per level nests correctly everywhere.
+    const pad = " ".repeat(Math.min(marker.length, 4));
     return `${marker}${content.split("\n").join(`\n${pad}`)}`;
   });
   return `\n\n${lines.join("\n")}\n\n`;
@@ -290,7 +308,7 @@ function renderTable(el: Element, opts: MdOptions): string {
 function render(el: Element, opts: MdOptions): string;
 function render(node: Node, opts: MdOptions): string;
 function render(node: Node, opts: MdOptions): string {
-  if (node.type === "text") return escapeMd(node.text.replace(/\s+/g, " "));
+  if (node.type === "text") return normalizeText(node.text);
   const el = node;
   if (SKIP.has(el.name)) return "";
   // OneNote to-do items carry data-tag="to-do" / "to-do:completed" — render
@@ -300,7 +318,9 @@ function render(node: Node, opts: MdOptions): string {
     const inner = renderChildren(el.children, opts).trim().replace(/\n{2,}/g, "\n");
     if (!inner) return "";
     const marker = /completed/i.test(toDo[1] ?? "") ? "- [x] " : "- [ ] ";
-    return `\n\n${marker}${inner.split("\n").join(`\n${" ".repeat(marker.length)}`)}\n\n`;
+    // same 4-space cap as in renderList — 6 spaces would be a code block
+    const pad = " ".repeat(Math.min(marker.length, 4));
+    return `\n\n${marker}${inner.split("\n").join(`\n${pad}`)}\n\n`;
   }
   switch (el.name) {
     case "br":
@@ -369,7 +389,11 @@ function render(node: Node, opts: MdOptions): string {
   }
   if (BLOCK.has(el.name)) {
     const inner = blockInner(el, opts);
-    if (!inner || ATTACHMENT_LINK_ONLY.test(inner)) return "";
+    if (ATTACHMENT_LINK_ONLY.test(inner)) return "";
+    // a paragraph with only whitespace/&nbsp; content is an intentional blank
+    // line in OneNote (e.g. <p><span>&#160;</span></p>) — keep it as a
+    // blank-line marker so cleanup does not absorb it
+    if (!inner.replace(/&nbsp;|\s/g, "")) return "\n\n\n";
     return `\n\n${inner}\n\n`;
   }
   // Inline element (span, font, small, ...) — honor inline styles.
@@ -450,7 +474,15 @@ function renderContainerChildren(el: Element, opts: MdOptions): string {
 function cleanup(md: string): string {
   md = md
     .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
+    // An explicit <br/> between two blocks adds one extra newline on top of
+    // the paragraph break (5+ total) — keep it as a blank-line marker so the
+    // tight-run merger below does not absorb the intentional empty line.
+    .replace(/\n{5,}/g, "\n\n\n")
+    .replace(/\n{4,}/g, "\n\n")
+    // Indented code-block lines (4+ leading spaces, not a list item) are not
+    // entity-decoded by renderers — plain spaces are preserved inside code
+    // blocks, so the &nbsp; alignment markers would show literally there.
+    .replace(/^(?: {4,}|\t+)(?![-*+] |\d+[.)] )[^\n]*$/gm, (l) => l.replace(/&nbsp;/g, " "))
     // (paragraph-start indentation is preserved on purpose — blockInner
     // keeps the leading spaces of a block's first content line)
     // OneNote may split a list into several blocks — keep items tight:
@@ -462,31 +494,44 @@ function cleanup(md: string): string {
     .trim()
     .replace(/^---\n\n/, ""); // no separator before the first block
   // Tighten runs of single-line plain paragraphs (unmarked lists, e.g. a
-  // column of movie titles): join them with single newlines. Only runs of
-  // 3+ are treated as a list, so ordinary short paragraphs stay separated.
+  // column of movie titles) and runs of indented lines (code blocks, e.g. SQL
+  // pasted into OneNote): join them with single newlines so they form one
+  // block instead of separate paragraphs with blank lines between. Only runs
+  // of 3+ are tightened, and plain/code runs never merge into each other.
   // Headings, list items, separators, images and link-bearing lines are
   // excluded.
-  const mergeable = (b: string) =>
-    !b.includes("\n") &&
-    !/^[ \t]/.test(b) && // indented lines keep their own paragraph
-    !/^(?:#|[-*+] |\d+[.)] |---|!\[)/.test(b) &&
-    !b.includes("](#");
+  const kindOf = (b: string): "plain" | "code" | null => {
+    const core = b.replace(/^\n+/, ""); // leading \n = explicit <br/> blank-line marker
+    if (core.includes("\n")) return null;
+    if (/^[ \t]+/.test(core)) {
+      // indented code line (but not a nested list item)
+      return /^(?:[-*+] |\d+[.)] )/.test(core.replace(/^[ \t]+/, "")) ? null : "code";
+    }
+    if (/^(?:#|[-*+] |\d+[.)] |---|!\[)/.test(core) || core.includes("](#")) return null;
+    return "plain";
+  };
   const out: string[] = [];
   let run: string[] = [];
+  let runKind: "plain" | "code" | null = null;
   const flush = () => {
-    if (run.length >= 3) out.push(run.join("\n"));
+    if (runKind && run.length >= 3) out.push(run.join("\n"));
     else out.push(...run);
     run = [];
+    runKind = null;
   };
   for (const block of md.split("\n\n")) {
-    if (mergeable(block)) run.push(block);
+    const k = kindOf(block);
+    if (k !== null && k === runKind) run.push(block);
     else {
       flush();
-      out.push(block);
+      if (k !== null) {
+        run = [block];
+        runKind = k;
+      } else out.push(block);
     }
   }
   flush();
-  return out.join("\n\n");
+  return out.join("\n\n").replace(/\n{3,}/g, "\n\n");
 }
 
 export function htmlToMd(html: string, opts: MdOptions = {}): string {

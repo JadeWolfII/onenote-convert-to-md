@@ -126,6 +126,18 @@ test("OneNote to-do items (data-tag) become Markdown task list items", () => {
   assert.equal(htmlToMd(inList), "- [x] done\n- plain");
 });
 
+test("nested to-do items indent by 4 spaces, not the 6-wide task marker", () => {
+  // a 6-space indent under `- [ ] ` is an indented code block in Markdown,
+  // so Obsidian would not render the child items as nested checkboxes
+  const html = `<ul><li data-tag="to-do">Plan<ul><li data-tag="to-do">sub one</li><li data-tag="to-do:completed">sub two</li></ul></li><li data-tag="to-do">top</li></ul>`;
+  assert.equal(htmlToMd(html), "- [ ] Plan\n    - [ ] sub one\n    - [x] sub two\n- [ ] top");
+  const deep = `<ul><li data-tag="to-do">a<ul><li data-tag="to-do">b<ul><li data-tag="to-do">c</li></ul></li></ul></li></ul>`;
+  assert.equal(htmlToMd(deep), "- [ ] a\n    - [ ] b\n        - [ ] c");
+  // child <p data-tag> variant
+  const pTag = `<ul><li><p data-tag="to-do">Plan</p><ul><li><p data-tag="to-do">sub</p></li></ul></li></ul>`;
+  assert.equal(htmlToMd(pTag), "- [ ] Plan\n    - [ ] sub");
+});
+
 test("paragraphs following a list in the same block become indented continuation lines", () => {
   const html = `<div style="position:absolute;top:1px"><ul><li>New:</li><li>item</li></ul><p>CREATE MEMBER X</p><p>    + detail</p><br /><p>after blank</p></div>`;
   assert.equal(
@@ -140,6 +152,31 @@ test("leading indentation of a paragraph's first line is preserved", () => {
     htmlToMd(html),
     "\\[Measures\\].\\[Bottom Waste (t)\\]\n\n    + \\[Measures\\].\\[Slab Waste (t)\\]\n\n    + \\[Measures\\].\\[Pulp (t)\\]\n\nplain",
   );
+});
+
+test("&#160; (nbsp) indents and nbsp-only paragraphs (blank lines) survive", () => {
+  // OneNote encodes a leading indent as &#160; and a blank line as a
+  // paragraph containing only &#160;
+  const html = `<p>SSID</p><p><span>&#160;</span></p><p><span>&#160;Test Wi-Fi</span></p><p>Pre-Shared Key</p><p>&#160;</p><p>&#160;example-pre-shared-key</p>`;
+  assert.equal(htmlToMd(html), "SSID\n\n&nbsp;Test Wi-Fi\nPre-Shared Key\n\n&nbsp;example-pre-shared-key");
+});
+
+test("runs of indented (code-block) lines tighten into one block", () => {
+  // consecutive indented lines = one code block, not separate paragraphs
+  // with blank lines between (nbsp markers are reverted to spaces there)
+  const html = `<p>function f (</p><p>      a  b</p><p>      c  d</p><p>      e  f</p><p>tail</p>`;
+  assert.equal(htmlToMd(html), "function f (\n\n      a  b\n      c  d\n      e  f\n\ntail");
+  // a run of only 2 stays separate paragraphs
+  assert.equal(htmlToMd(`<p>x</p><p>    a</p><p>    b</p>`), "x\n\n    a\n\n    b");
+});
+
+test("explicit <br/> between paragraphs keeps a blank line (not tightened away)", () => {
+  // <br/> between blocks = intentional empty line in OneNote; consecutive
+  // plain paragraphs inside a group still tighten.
+  const html = `<p>A</p><br /><p>B</p><p>C</p><br /><p>D</p><p>E</p><p>F</p>`;
+  assert.equal(htmlToMd(html), "A\n\nB\nC\n\nD\nE\nF");
+  // <br/> inside a paragraph is still a single line break
+  assert.equal(htmlToMd(`<p>a<br />b</p><p>c</p><p>d</p>`), "a\nb\n\nc\n\nd");
 });
 
 test("runs of 3+ single-line plain paragraphs are tightened (unmarked lists)", () => {
@@ -166,11 +203,33 @@ test("list items stay tight even when split across positioned blocks", () => {
   assert.equal(htmlToMd(html), "- a\n- b\n- c");
 });
 
-test("whitespace runs in text collapse to single spaces", () => {
-  assert.equal(htmlToMd(`<p>a\t\t\n   b   c</p>`), "a b c");
+test("whitespace runs with newlines/tabs collapse; edge spaces collapse", () => {
+  assert.equal(htmlToMd(`<p>a\t\t\n   b</p>`), "a b");
   assert.equal(htmlToMd(`<div>x</div>\n\n  \t\n<div>y</div>`), "x\n\ny");
   // pre keeps its whitespace
   assert.equal(htmlToMd(`<pre>a\t\tb</pre>`), "```\na\t\tb\n```");
+});
+
+test("intentional multi-space runs in text become &nbsp; (OneNote alignment)", () => {
+  // renderers collapse plain spaces, so alignment would be lost without this
+  assert.equal(htmlToMd(`<p>Tips server:  192.0.2.10</p>`), "Tips server:&nbsp;&nbsp;192.0.2.10");
+  assert.equal(htmlToMd(`<p>a   b  c</p>`), "a&nbsp;&nbsp;&nbsp;b&nbsp;&nbsp;c");
+  // a pure-space node between inline tags is one separator space, not alignment
+  assert.equal(htmlToMd(`<p><b>a</b>   <b>b</b></p>`), "**a** **b**");
+  // leading spaces of a block's first line still come from leadingContentIndent
+  assert.equal(htmlToMd(`<p>x</p><p>    + detail</p>`), "x\n\n    + detail");
+});
+
+test("&nbsp; markers are dropped on indented code-block lines (entities show literally there)", () => {
+  // a 4+ space indented line is a code block: plain spaces are preserved by
+  // renderers inside it, but &nbsp; would render as literal text
+  const html = `<p>function f (</p><p>      i_from               in       varchar2,      -- not null</p><p>plain  aligned</p>`;
+  assert.equal(
+    htmlToMd(html),
+    "function f (\n\n      i\\_from               in       varchar2,      -- not null\n\nplain&nbsp;&nbsp;aligned",
+  );
+  // a deeply indented list item is not a code block — markers stay
+  assert.equal(htmlToMd(`<ul><li>a<ul><li>b  c</li></ul></li></ul>`), "- a\n  - b&nbsp;&nbsp;c");
 });
 
 test("extractAttachmentLinks finds <a> and <object> resource links, in order", () => {
