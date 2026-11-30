@@ -1,6 +1,8 @@
 # Plan: export quality, safety/usability and batch export (export-quality-batch-export)
 
-Status: DRAFT — scoped with the user on 2026-11-27. Follow-up to
+Status: IN PROGRESS — scoped with the user on 2026-11-27, approved 2026-11-30;
+step 1 (core structure fidelity) started and done: section groups walked
+recursively + page timestamps selected. Follow-up to
 `vscode-extension-gui.md` (plan #2): everything here builds on the MVP core
 (plan #1) and lands in the same core + extension.
 
@@ -27,9 +29,15 @@ checkboxes and commands; the CLI gets matching flags.
 ## Step-by-step
 
 1. **Core: structure fidelity**
-   - Walk section groups recursively (`GET /notebooks/{id}/sectionGroups`,
-     groups can nest; sections can live in groups) — output folders mirror
-     the group nesting, names deduped per level.
+   - ~~Walk section groups recursively~~ **done 2026-11-30**:
+     `OneNoteApi` gained `listSectionGroups` / `listChildSectionGroups` /
+     `listSectionsInGroup`; `exportNotebook` walks them recursively and the
+     output folders mirror the group nesting (names deduped per directory,
+     sections deduped by id). API shape validated live on the Work notebook
+     (`/notebooks/{id}/sectionGroups`, `/sectionGroups/{id}/sections`,
+     `/sectionGroups/{id}/sectionGroups` all work; the user's notebooks are
+     currently all flat). Tests: nested-group fixture in `export.test.ts`,
+     endpoint/URL test in `client.test.ts`.
    - ~~Preserve subpages~~ **done in the MVP (2026-11-28)**: pages nest via
      the page `level` — a page with subpages becomes a folder with a
      same-named `<page>.md` inside (`General/Basic info/Basic info.md`,
@@ -37,7 +45,9 @@ checkboxes and commands; the CLI gets matching flags.
      Graph never serializes `level`/`order` in page responses, but
      `$filter=level eq N` works server-side — `listPages` probes levels
      1..10 and fills `level` in. Validated on the real Work notebook.
-   - Extend `listPages` `$select` with `createdDateTime,lastModifiedDateTime`.
+   - ~~Extend `listPages` `$select` with `createdDateTime,lastModifiedDateTime`~~
+     **done 2026-11-30** (`$select=id,title,createdDateTime,lastModifiedDateTime`;
+     `PageMeta` carries both; verified live that Graph returns them).
    - Tests: fake API with nested groups + leveled pages → expected tree.
 2. **Core: frontmatter + links**
    - YAML frontmatter per page (hand-rolled emitter, no yaml dep):

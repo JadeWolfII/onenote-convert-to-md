@@ -1,6 +1,13 @@
 # Plan: VS Code extension GUI (vscode-extension-gui)
 
-Status: DRAFT — planned with the user on 2026-11-27. User decisions:
+Status: IN PROGRESS — planned with the user on 2026-11-27, approved
+2026-11-30 ("we can proceed with the plan"). Step 1 (scaffold) done
+2026-11-30: `vscode-extension/` created, devDeps installed
+(`typescript`, `@types/vscode`, `@types/node`, `esbuild`), esbuild bundle
+`out/extension.js` builds, `tsc --noEmit` clean (extension + core), docs in
+`docs/vscode_extension.md`. Core gained `sections?: string[]` filter and
+`AbortSignal` support (tested). Next: step 8 — user F5 smoke run.
+User decisions:
 **VS Code extension** as the GUI form (not a standalone desktop/web app),
 **v1 scope = export flow with section picker**.
 

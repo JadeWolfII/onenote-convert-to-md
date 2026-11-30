@@ -10,11 +10,19 @@ export interface Section {
   displayName: string;
 }
 
+/** OneNote section group — may contain sections and nested groups. */
+export interface SectionGroup {
+  id: string;
+  displayName: string;
+}
+
 export interface PageMeta {
   id: string;
   title: string;
   /** Subpage depth: 0 = top-level page, 1 = subpage of the preceding level-0 page, ... */
   level?: number;
+  createdDateTime?: string;
+  lastModifiedDateTime?: string;
 }
 
 export interface TokenData {

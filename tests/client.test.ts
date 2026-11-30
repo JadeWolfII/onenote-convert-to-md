@@ -70,6 +70,66 @@ test("GraphClient gives up after the retry budget and throws", async () => {
   }
 });
 
+test("section groups and group sections use the group endpoints; pages select timestamps", async () => {
+  const realFetch = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = (async (url: string | URL) => {
+    const u = String(url);
+    calls.push(u);
+    const body = u.includes("/sectionGroups/") && u.includes("/sections")
+      ? { value: [{ id: "s-g", displayName: "Grouped" }] }
+      : u.includes("/sectionGroups/") && u.includes("/sectionGroups")
+        ? { value: [{ id: "g-child", displayName: "Child" }] }
+        : u.includes("/sectionGroups")
+          ? { value: [{ id: "g-1", displayName: "Archive" }] }
+          : u.includes("/sections/") && u.includes("$filter=level ge 1")
+            ? { value: [] }
+            : u.includes("/pages")
+              ? { value: [{ id: "p-1", title: "A", createdDateTime: "2020-01-01T00:00:00Z", lastModifiedDateTime: "2020-06-01T00:00:00Z" }] }
+              : { value: [] };
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+  try {
+    const client = new GraphClient(async () => "token", { retryBaseMs: 1 });
+    assert.deepEqual(await client.listSectionGroups("nb-1"), [{ id: "g-1", displayName: "Archive" }]);
+    assert.deepEqual(await client.listChildSectionGroups("g-1"), [{ id: "g-child", displayName: "Child" }]);
+    assert.deepEqual(await client.listSectionsInGroup("g-1"), [{ id: "s-g", displayName: "Grouped" }]);
+    const pages = await client.listPages("s-1");
+    assert.deepEqual(pages, [
+      { id: "p-1", title: "A", createdDateTime: "2020-01-01T00:00:00Z", lastModifiedDateTime: "2020-06-01T00:00:00Z" },
+    ]);
+    assert.ok(calls.some((u) => u.includes("/notebooks/nb-1/sectionGroups?$select=id,displayName")));
+    assert.ok(calls.some((u) => u.includes("/sectionGroups/g-1/sectionGroups?$select=id,displayName")));
+    assert.ok(calls.some((u) => u.includes("/sectionGroups/g-1/sections?$select=id,displayName")));
+    assert.ok(calls.some((u) => u.includes("$select=id,title,createdDateTime,lastModifiedDateTime")));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("GraphClient passes the AbortSignal to fetch", async () => {
+  const realFetch = globalThis.fetch;
+  const seen: (AbortSignal | null)[] = [];
+  globalThis.fetch = (async (_url: string | URL, init?: RequestInit) => {
+    seen.push(init?.signal ?? null);
+    return new Response(JSON.stringify({ value: [] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+  try {
+    const ac = new AbortController();
+    const client = new GraphClient(async () => "token", { retryBaseMs: 1, signal: ac.signal });
+    await client.listNotebooks();
+    assert.deepEqual(seen, [ac.signal]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test("listPages fills level via server-side $filter probes", async () => {
   const realFetch = globalThis.fetch;
   const calls: string[] = [];

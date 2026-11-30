@@ -1,6 +1,6 @@
 // Microsoft Graph API client for OneNote resources.
 
-import type { Notebook, PageMeta, Section } from "../model.ts";
+import type { Notebook, PageMeta, Section, SectionGroup } from "../model.ts";
 
 const GRAPH = "https://graph.microsoft.com/v1.0";
 
@@ -9,7 +9,14 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** The subset of Graph calls the exporter needs (stubbed in tests). */
 export interface OneNoteApi {
   listNotebooks(): Promise<Notebook[]>;
+  /** Sections directly under the notebook (not those inside section groups). */
   listSections(notebookId: string): Promise<Section[]>;
+  /** Top-level section groups of the notebook. */
+  listSectionGroups(notebookId: string): Promise<SectionGroup[]>;
+  /** Groups nested inside a section group. */
+  listChildSectionGroups(groupId: string): Promise<SectionGroup[]>;
+  /** Sections directly inside a section group. */
+  listSectionsInGroup(groupId: string): Promise<Section[]>;
   listPages(sectionId: string): Promise<PageMeta[]>;
   getPageHtml(pageId: string): Promise<string>;
   fetchResource(url: string): Promise<{ data: Buffer; contentType: string | null }>;
@@ -29,14 +36,23 @@ export class GraphClient implements OneNoteApi {
   private readonly maxRetries: number;
   private readonly onRetry?: (info: RetryInfo) => void;
 
+  private readonly signal?: AbortSignal;
+
   constructor(
     getToken: () => Promise<string>,
-    opts: { retryBaseMs?: number; maxRetries?: number; onRetry?: (info: RetryInfo) => void } = {},
+    opts: {
+      retryBaseMs?: number;
+      maxRetries?: number;
+      onRetry?: (info: RetryInfo) => void;
+      /** Aborts all requests (e.g. extension cancellation token). */
+      signal?: AbortSignal;
+    } = {},
   ) {
     this.getToken = getToken;
     this.retryBaseMs = opts.retryBaseMs ?? 2000;
     this.maxRetries = opts.maxRetries ?? 8;
     this.onRetry = opts.onRetry;
+    this.signal = opts.signal;
   }
 
   /** fetch with retry/backoff on 429 and 5xx, honoring the Retry-After header. */
@@ -47,6 +63,7 @@ export class GraphClient implements OneNoteApi {
           Authorization: `Bearer ${await this.getToken()}`,
           ...(accept ? { Accept: accept } : {}),
         },
+        signal: this.signal ?? null,
       });
       if (res.ok) return res;
       if ((res.status === 429 || res.status >= 500) && attempt < this.maxRetries) {
@@ -75,7 +92,7 @@ export class GraphClient implements OneNoteApi {
     const items: T[] = [];
     let next: string | null = url;
     while (next) {
-      const page = await this.request<{ value: T[]; "@odata.nextLink"?: string }>(next);
+      const page: { value: T[]; "@odata.nextLink"?: string } = await this.request(next);
       items.push(...page.value);
       next = page["@odata.nextLink"] ?? null;
     }
@@ -92,6 +109,24 @@ export class GraphClient implements OneNoteApi {
     );
   }
 
+  listSectionGroups(notebookId: string): Promise<SectionGroup[]> {
+    return this.paged<SectionGroup>(
+      `${GRAPH}/me/onenote/notebooks/${notebookId}/sectionGroups?$select=id,displayName`,
+    );
+  }
+
+  listChildSectionGroups(groupId: string): Promise<SectionGroup[]> {
+    return this.paged<SectionGroup>(
+      `${GRAPH}/me/onenote/sectionGroups/${groupId}/sectionGroups?$select=id,displayName`,
+    );
+  }
+
+  listSectionsInGroup(groupId: string): Promise<Section[]> {
+    return this.paged<Section>(
+      `${GRAPH}/me/onenote/sectionGroups/${groupId}/sections?$select=id,displayName`,
+    );
+  }
+
   listPages(sectionId: string): Promise<PageMeta[]> {
     return this.listPagesWithLevels(sectionId);
   }
@@ -103,7 +138,7 @@ export class GraphClient implements OneNoteApi {
    */
   private async listPagesWithLevels(sectionId: string): Promise<PageMeta[]> {
     const pages = await this.paged<PageMeta>(
-      `${GRAPH}/me/onenote/sections/${sectionId}/pages?$select=id,title&$orderby=order`,
+      `${GRAPH}/me/onenote/sections/${sectionId}/pages?$select=id,title,createdDateTime,lastModifiedDateTime&$orderby=order`,
     );
     // Skip probing entirely when the section has no subpages at all.
     const anySub = await this.paged<PageMeta>(

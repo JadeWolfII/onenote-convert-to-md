@@ -176,26 +176,97 @@ test("explicit <br/> between paragraphs keeps a blank line (not tightened away)"
   const html = `<p>A</p><br /><p>B</p><p>C</p><br /><p>D</p><p>E</p><p>F</p>`;
   assert.equal(htmlToMd(html), "A\n\nB\nC\n\nD\nE\nF");
   // <br/> inside a paragraph is still a single line break
-  assert.equal(htmlToMd(`<p>a<br />b</p><p>c</p><p>d</p>`), "a\nb\n\nc\n\nd");
+  assert.equal(htmlToMd(`<p>a<br />b</p><p>c</p><p>d</p>`), "a\nb\n\nc\nd");
 });
 
-test("runs of 3+ single-line plain paragraphs are tightened (unmarked lists)", () => {
+test("runs of 2+ single-line plain paragraphs are tightened (unmarked lists)", () => {
   assert.equal(
     htmlToMd(`<p>Warcraft</p><p>Novy Tomb raider</p><p>Prince of Persia</p>`),
     "Warcraft\nNovy Tomb raider\nPrince of Persia",
   );
-  // runs of only 2 stay normal paragraphs; headings/images/links excluded
+  // in OneNote, consecutive paragraphs without an empty paragraph between them
+  // are adjacent lines (Enter), so even a run of 2 tightens; headings/images/links excluded
   assert.equal(
     htmlToMd(`<h1>T</h1><p>a</p><p>b</p><p>c</p><p><img src="x" alt="i"/></p><p>see [x](y)</p>`),
     "# T\n\na\nb\nc\n\n![i](x)\n\nsee \\[x\\](y)",
   );
-  assert.equal(htmlToMd(`<p>one</p><p>two</p>`), "one\n\ntwo");
+  assert.equal(htmlToMd(`<p>one</p><p>two</p>`), "one\ntwo");
+});
+
+test("link whose text equals the URL exports as a bare URL (case_9, case-page 'From <url>')", () => {
+  // OneNote's cite renders as From <a href="u">u</a> — [u](u) is noisy;
+  // bare URL + the surrounding < > is a CommonMark autolink in renderers
+  assert.equal(
+    htmlToMd(`<p>From &lt;<a href="https://x.y/z?a=1#f">https://x.y/z?a=1#f</a>&gt;</p>`),
+    "From <https://x.y/z?a=1#f>",
+  );
+  assert.equal(htmlToMd(`<p><a href="https://x.y/z">https://x.y/z</a></p>`), "https://x.y/z");
+  // distinct link text keeps the normal [text](href) form
+  assert.equal(htmlToMd(`<p><a href="https://x.y/z">click here</a></p>`), "[click here](https://x.y/z)");
+});
+
+test("case_9 (case-page): <img> nested directly in <ul> is not lost", () => {
+  // OneNote puts a pasted image as a direct child of <ul> (not inside <li>);
+  // the image was downloaded but never referenced in the Markdown
+  const html = `<ul><img src="https://graph.example/resources/abc/$value" alt="Machine generated alternative text: OCR junk" /><li>TESTSERVER01</li><li><br /></li></ul>`;
+  assert.equal(
+    htmlToMd(html, { imageResolver: () => "![](local.png)" }),
+    "![](local.png)\n- TESTSERVER01\n-",
+  );
+  // without a resolver the remote src is kept (OCR alt still dropped)
+  assert.equal(
+    htmlToMd(`<ul><img src="x.png" alt="Machine generated alternative text: OCR" /><li>a</li></ul>`),
+    "![](x.png)\n- a",
+  );
+});
+
+test("case_8 (Server): multi-line table cell keeps line breaks as <br>", () => {
+  // a GFM pipe-table cell cannot hold a literal newline; <br> renders as a
+  // line break inside the cell in Obsidian
+  const html = `<table><tr><th>note</th><th>time</th></tr>
+<tr><td>some files</td><td>9:44</td></tr>
+<tr><td><p><b>Migration assistant</b> - SqlAdvisor.msi</p><p><b>SQL Server 2016</b> - en_sql.iso</p></td><td>9:46</td></tr></table>`;
+  assert.equal(
+    htmlToMd(html),
+    "| note | time |\n| --- | --- |\n| some files | 9:44 |\n| **Migration assistant** - SqlAdvisor.msi<br>**SQL Server 2016** - en\\_sql.iso | 9:46 |",
+  );
+  // <br/> inside a cell works too; pipes are still escaped
+  assert.equal(
+    htmlToMd(`<table><tr><th>a</th></tr><tr><td>x<br/>y | z</td></tr></table>`),
+    "| a |\n| --- |\n| x<br>y \\| z |",
+  );
+});
+
+test("case_7 (UTC updates by case-author): &#xFFFC; soft line breaks become real line breaks", () => {
+  // Graph encodes OneNote's soft line break / inline-object placeholder as
+  // &#xFFFC; (U+FFFC) and the indent as &#160; — all inside one <p>; the
+  // export must keep one statement per line, not one long line with ￼ glyphs
+  const html = `<p>public string GetUserDefaultMill(string userCode)&#xFFFC;&#160;&#160;{&#xFFFC;&#160;&#160;&#160;&#160;return null;&#xFFFC;</p>`;
+  assert.equal(
+    htmlToMd(html),
+    "public string GetUserDefaultMill(string userCode)\n&nbsp;&nbsp;{\n&nbsp;&nbsp;&nbsp;&nbsp;return null;",
+  );
+});
+
+test("case_5 (case-page): Enter-adjacent paragraphs stay tight, explicit blank line survives", () => {
+  // two <p>s in one positioned OneNote block = adjacent lines in OneNote
+  // (no empty paragraph between) — no blank line in the export
+  const adjacent = `<div style="position:absolute;top:100pt"><p>T-1001 : 01.3 - Testing, others</p><p>T-1002/1.2.3  grade report</p></div>`;
+  assert.equal(htmlToMd(adjacent), "T-1001 : 01.3 - Testing, others\nT-1002/1.2.3&nbsp;&nbsp;grade report");
+  // an explicit empty paragraph (&#160;-only) = intentional blank line in
+  // OneNote — the blank-line marker survives the tightening
+  const blank = `<div style="position:absolute;top:100pt"><p>T-1001 : 01.3</p><p><span>&#160;</span></p><p>T-1002 grade report</p></div>`;
+  assert.equal(htmlToMd(blank), "T-1001 : 01.3\n\nT-1002 grade report");
+  // separate positioned blocks keep their --- separator and stay apart
+  const blocks = `<div style="position:absolute;top:100pt"><p>T-1001 : 01.3</p></div><div style="position:absolute;top:130pt"><p>T-1002 grade report</p></div>`;
+  assert.equal(htmlToMd(blocks), "T-1001 : 01.3\n\n---\n\nT-1002 grade report");
 });
 
 test("absolutely positioned OneNote blocks render as separate paragraphs with --- separators", () => {
   const html = `<div style="position:absolute;left:1px;top:1px"><span>block A</span></div><p>text <span style="position:absolute;top:9px">block B</span> tail</p>`;
-  // no leading separator before the first block
-  assert.equal(htmlToMd(html), "block A\n\ntext\n\n---\n\nblock B\n\ntail");
+  // no leading separator before the first block; the first block and the
+  // following paragraph are adjacent single-line paragraphs, so they tighten
+  assert.equal(htmlToMd(html), "block A\ntext\n\n---\n\nblock B\ntail");
 });
 
 test("list items stay tight even when split across positioned blocks", () => {
@@ -205,7 +276,7 @@ test("list items stay tight even when split across positioned blocks", () => {
 
 test("whitespace runs with newlines/tabs collapse; edge spaces collapse", () => {
   assert.equal(htmlToMd(`<p>a\t\t\n   b</p>`), "a b");
-  assert.equal(htmlToMd(`<div>x</div>\n\n  \t\n<div>y</div>`), "x\n\ny");
+  assert.equal(htmlToMd(`<div>x</div>\n\n  \t\n<div>y</div>`), "x\ny");
   // pre keeps its whitespace
   assert.equal(htmlToMd(`<pre>a\t\tb</pre>`), "```\na\t\tb\n```");
 });

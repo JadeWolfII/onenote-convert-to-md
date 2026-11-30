@@ -1,0 +1,80 @@
+{
+  "name": "onenote-convert-to-md",
+  "displayName": "OneNote to Markdown",
+  "description": "Export OneNote notebooks to a Markdown file tree — sidebar notebook/section picker with checkboxes, sign-in, export with progress.",
+  "version": "0.1.0",
+  "private": true,
+  "publisher": "local",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "onenote",
+          "title": "OneNote",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "onenote": [
+        {
+          "id": "onenote.notebooks",
+          "name": "Notebooks",
+          "icon": "$(notebook)"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "onenote.signIn",
+        "title": "OneNote: Sign in"
+      },
+      {
+        "command": "onenote.refresh",
+        "title": "OneNote: Refresh notebooks",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "onenote.exportSelected",
+        "title": "OneNote: Export selected sections…"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "onenote.refresh",
+          "when": "view == onenote.notebooks",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "OneNote to Markdown",
+      "properties": {
+        "onenoteConvert.clientId": {
+          "type": "string",
+          "default": "",
+          "description": "Entra app registration client id (falls back to the ONENOTE_CLIENT_ID environment variable). See docs/setup_entra_app.md."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "node esbuild.js",
+    "watch": "node esbuild.js --watch",
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.85.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.6.0"
+  }
+}

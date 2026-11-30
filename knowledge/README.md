@@ -21,7 +21,11 @@ holds only the material the agent works from.
   plan sequence and status; superseded plans go to `used or old planned/`
   instead of being deleted
 - `reference/` — reference knowledge: commands, configuration, status, known
-  quirks — extracted from the project `AGENTS.md`, plus project-wide guides
+  quirks — extracted from the project `AGENTS.md`, plus project-wide guides.
+  Notable: `graph-html-limitations.md` (what the Graph API drops and the
+  converter cannot recover — e.g. tab-indented to-do paragraphs lose their
+  level, so they export flat), `obsidian-quirks.md` (vault-side rendering
+  quirks, e.g. Minimal theme hides table outer borders)
 - `architecture/` — architecture information and decisions
 - `gui/` — UI design material (mockups, screenshots, exports)
 - `temp/` — scratch/throwaway files (gitignored)

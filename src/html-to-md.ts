@@ -187,6 +187,11 @@ function escapeMd(text: string): string {
 function normalizeText(text: string): string {
   const collapsed = text.replace(/\s*\n\s*/g, " ").replace(/^ +| +$/g, " ");
   return escapeMd(collapsed)
+    // OneNote encodes a soft line break / inline-object placeholder as
+    // &#xFFFC; (decoded to U+FFFC) — render it as a real line break so e.g.
+    // pasted code keeps one statement per line instead of one long line
+    // with ￼ glyphs (case_7, "UTC updates by case-author").
+    .replace(/\uFFFC/g, "\n")
     .replace(/\u00A0/g, "&nbsp;") // OneNote encodes indent/blank lines as &#160;
     .replace(/(?<=\S) {2,}(?=\S)/g, (m) => "&nbsp;".repeat(m.length));
 }
@@ -242,40 +247,54 @@ function rawText(node: Node): string {
 }
 
 function renderList(el: Element, opts: MdOptions): string {
-  const items = el.children.filter((c): c is Element => c.type === "element" && c.name === "li");
-  if (items.length === 0) return "";
   const ordered = el.name === "ol";
   const startAttr = parseInt(el.attrs["start"] ?? "1", 10);
   const start = Number.isNaN(startAttr) ? 1 : startAttr;
-  const lines = items.map((li, idx) => {
-    // To-do list item: data-tag on the <li> or on a child <p>.
-    const tag =
-      li.attrs["data-tag"] ??
-      (li.children.find(
-        (c): c is Element => c.type === "element" && /^to-do/i.test(c.attrs["data-tag"] ?? ""),
-      ) as Element | undefined)?.attrs["data-tag"] ??
-      "";
-    const toDo = /^to-do(:completed)?$/i.exec(tag);
-    let marker = ordered ? `${start + idx}. ` : "- ";
-    if (toDo) marker += /completed/i.test(toDo[1] ?? "") ? "[x] " : "[ ] ";
-    // Normalize item content: drop blank/whitespace-only lines (OneNote
-    // emits whitespace-only text nodes around nested lists) but keep the
-    // leading indent of nested list markers, then re-indent uniformly below.
-    let content = renderChildren(li.children, opts)
-      .replace(/^\n+/, "")
-      .split("\n")
-      .filter((l) => l.trim() !== "")
-      .map((l) => l.replace(/[ \t]+$/, ""))
-      .join("\n");
-    if (toDo) content = content.replace(/^- \[[ x]\] /, ""); // child <p> already emitted one
-    // Cap the continuation indent at 4: a task marker `- [ ] ` is 6 wide, but
-    // task-list content starts at column 2, so a 6-space indent under a to-do
-    // item is an indented code block in Markdown — Obsidian would not nest
-    // the child list. 2–4 spaces per level nests correctly everywhere.
-    const pad = " ".repeat(Math.min(marker.length, 4));
-    return `${marker}${content.split("\n").join(`\n${pad}`)}`;
-  });
+  const lines: string[] = [];
+  let idx = 0;
+  for (const child of el.children) {
+    if (child.type !== "element") continue;
+    if (child.name === "li") {
+      lines.push(renderListItem(child, ordered ? `${start + idx}. ` : "- ", opts));
+      idx++;
+    } else if (!SKIP.has(child.name)) {
+      // OneNote can nest non-<li> elements directly inside a list (e.g. a
+      // pasted <img> as a child of <ul>) — render them in place so they are
+      // not lost (case_9, case-page: image downloaded but never referenced).
+      const r = render(child, opts).trim();
+      if (r) lines.push(r);
+    }
+  }
+  if (lines.length === 0) return "";
   return `\n\n${lines.join("\n")}\n\n`;
+}
+
+function renderListItem(li: Element, marker: string, opts: MdOptions): string {
+  // To-do list item: data-tag on the <li> or on a child <p>.
+  const tag =
+    li.attrs["data-tag"] ??
+    (li.children.find(
+      (c): c is Element => c.type === "element" && /^to-do/i.test(c.attrs["data-tag"] ?? ""),
+    ) as Element | undefined)?.attrs["data-tag"] ??
+    "";
+  const toDo = /^to-do(:completed)?$/i.exec(tag);
+  if (toDo) marker += /completed/i.test(toDo[1] ?? "") ? "[x] " : "[ ] ";
+  // Normalize item content: drop blank/whitespace-only lines (OneNote
+  // emits whitespace-only text nodes around nested lists) but keep the
+  // leading indent of nested list markers, then re-indent uniformly below.
+  let content = renderChildren(li.children, opts)
+    .replace(/^\n+/, "")
+    .split("\n")
+    .filter((l) => l.trim() !== "")
+    .map((l) => l.replace(/[ \t]+$/, ""))
+    .join("\n");
+  if (toDo) content = content.replace(/^- \[[ x]\] /, ""); // child <p> already emitted one
+  // Cap the continuation indent at 4: a task marker `- [ ] ` is 6 wide, but
+  // task-list content starts at column 2, so a 6-space indent under a to-do
+  // item is an indented code block in Markdown — Obsidian would not nest
+  // the child list. 2–4 spaces per level nests correctly everywhere.
+  const pad = " ".repeat(Math.min(marker.length, 4));
+  return `${marker}${content.split("\n").join(`\n${pad}`)}`;
 }
 
 function renderTable(el: Element, opts: MdOptions): string {
@@ -292,7 +311,17 @@ function renderTable(el: Element, opts: MdOptions): string {
   const renderRow = (tr: Element) =>
     tr.children
       .filter((c): c is Element => c.type === "element" && (c.name === "td" || c.name === "th"))
-      .map((c) => renderChildren(c.children, opts).replace(/\s+/g, " ").replace(/\|/g, "\\|").trim());
+      // A pipe-table cell cannot contain a literal newline — keep multi-line
+      // cell content (e.g. one list entry per line in OneNote) as <br>, which
+      // Obsidian renders as a line break inside the cell (case_8, "Server").
+      .map((c) =>
+        renderChildren(c.children, opts)
+          .split("\n")
+          .map((l) => l.replace(/\s+/g, " ").trim())
+          .filter((l) => l !== "")
+          .join("<br>")
+          .replace(/\|/g, "\\|"),
+      );
   const header = renderRow(rows[0]);
   const body = rows.slice(1).map(renderRow);
   const width = Math.max(header.length, ...body.map((r) => r.length));
@@ -343,6 +372,10 @@ function render(node: Node, opts: MdOptions): string {
       if (!href) return text;
       const resolved = opts.linkResolver?.(href, text);
       if (resolved) return resolved;
+      // Link text identical to the URL (OneNote's "From <url>" cite) — emit
+      // the bare URL: with the surrounding < > it is a CommonMark autolink,
+      // and GFM autolinks bare URLs anyway, instead of noisy [url](url).
+      if (text === href && !/\s/.test(href)) return href;
       return `[${text.replace(/\[/g, "\\[").replace(/\]/g, "\\]")}](${href})`;
     }
     case "object": {
@@ -412,6 +445,7 @@ const ATTACHMENT_LINK_ONLY = /^(?:\[[^\]]*\]\(#attachments\)\s*)+$/;
  */
 function leadingContentIndent(el: Element): string {
   const firstText = (node: Node): string | null => {
+    if (node.type !== "element") return null;
     for (const child of node.children) {
       if (child.type === "text") {
         if (/\S/.test(child.text)) {
@@ -494,12 +528,17 @@ function cleanup(md: string): string {
     .trim()
     .replace(/^---\n\n/, ""); // no separator before the first block
   // Tighten runs of single-line plain paragraphs (unmarked lists, e.g. a
-  // column of movie titles) and runs of indented lines (code blocks, e.g. SQL
-  // pasted into OneNote): join them with single newlines so they form one
-  // block instead of separate paragraphs with blank lines between. Only runs
-  // of 3+ are tightened, and plain/code runs never merge into each other.
-  // Headings, list items, separators, images and link-bearing lines are
-  // excluded.
+  // column of movie titles, or two Enter-adjacent lines like in "case-page") and
+  // runs of indented lines (code blocks, e.g. SQL pasted into OneNote): join
+  // them with single newlines so they form one block instead of separate
+  // paragraphs with blank lines between. In OneNote, consecutive paragraphs
+  // without an empty paragraph between them are adjacent lines, so plain
+  // runs of 2+ tighten; code runs still need 3+ to count as one block.
+  // Plain/code runs never merge into each other. Headings, list items,
+  // separators, images and link-bearing lines are excluded. A block carrying
+  // a leading-\n blank-line marker (explicit <br/> or &#160;-only paragraph
+  // in OneNote) keeps its extra newline through the join, so intentional
+  // blank lines survive tightening.
   const kindOf = (b: string): "plain" | "code" | null => {
     const core = b.replace(/^\n+/, ""); // leading \n = explicit <br/> blank-line marker
     if (core.includes("\n")) return null;
@@ -514,7 +553,8 @@ function cleanup(md: string): string {
   let run: string[] = [];
   let runKind: "plain" | "code" | null = null;
   const flush = () => {
-    if (runKind && run.length >= 3) out.push(run.join("\n"));
+    const minRun = runKind === "code" ? 3 : 2;
+    if (runKind && run.length >= minRun) out.push(run.join("\n"));
     else out.push(...run);
     run = [];
     runKind = null;

@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { exportNotebook } from "../src/export.ts";
 import type { OneNoteApi } from "../src/graph/client.ts";
-import type { Notebook, PageMeta, Section } from "../src/model.ts";
+import type { Notebook, PageMeta, Section, SectionGroup } from "../src/model.ts";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
@@ -50,6 +50,9 @@ function makeApi(): OneNoteApi & { resources: Map<string, Buffer> } {
     resources,
     listNotebooks: async () => notebooks,
     listSections: async () => sections,
+    listSectionGroups: async (): Promise<SectionGroup[]> => [],
+    listChildSectionGroups: async (): Promise<SectionGroup[]> => [],
+    listSectionsInGroup: async (): Promise<Section[]> => [],
     listPages: async (sectionId: string) => pages[sectionId] ?? [],
     getPageHtml: async (pageId: string) => html[pageId] ?? "",
     fetchResource: async (url: string) => {
@@ -168,6 +171,101 @@ test("a page that fails to export is skipped with a warning, its subpages still 
   await assert.rejects(
     fs.stat(path.join(outDir, "Work Notes", "Projects", "Guide", "Guide.md")),
   );
+});
+
+test("section groups nest as folders and are walked recursively; same section name in different dirs is fine", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+
+  const api = makeApi();
+  // Group "Archive" contains a section also named "Projects" (same name as a
+  // root section, but a different dir → no dedupe suffix) and a nested group.
+  const groups: Record<string, SectionGroup[]> = {
+    root: [
+      { id: "g-1", displayName: "Archive" },
+      { id: "g-2", displayName: "Archive" }, // duplicate group name → deduped
+    ],
+    "g-1": [{ id: "g-3", displayName: "Old" }],
+    "g-2": [],
+    "g-3": [],
+  };
+  const groupSections: Record<string, Section[]> = {
+    "g-1": [{ id: "s-g1", displayName: "Projects" }],
+    "g-2": [{ id: "s-g2", displayName: "Legacy" }],
+    "g-3": [{ id: "s-g3", displayName: "Deep section" }],
+  };
+  const groupPages: Record<string, PageMeta[]> = {
+    "s-g1": [{ id: "p-g1", title: "Grouped page", createdDateTime: "2020-01-01T00:00:00Z" }],
+    "s-g2": [{ id: "p-g2", title: "Legacy page" }],
+    "s-g3": [{ id: "p-g3", title: "Deep page" }],
+  };
+  const groupHtml: Record<string, string> = {
+    "p-g1": "<p>grouped</p>",
+    "p-g2": "<p>legacy</p>",
+    "p-g3": "<p>deep</p>",
+  };
+  api.listSectionGroups = async () => groups.root;
+  api.listChildSectionGroups = async (gid: string) => groups[gid] ?? [];
+  api.listSectionsInGroup = async (gid: string) => groupSections[gid] ?? [];
+  const origPages = api.listPages;
+  api.listPages = async (sid: string) => groupPages[sid] ?? (await origPages(sid));
+  const origHtml = api.getPageHtml;
+  api.getPageHtml = async (pid: string) => groupHtml[pid] ?? (await origHtml(pid));
+
+  const result = await exportNotebook(api, { notebook: "Work Notes", outDir });
+  assert.equal(result.pages, 7 + 3);
+
+  const nbDir = path.join(outDir, "Work Notes");
+  const tree = (await fs.readdir(nbDir, { recursive: true })).map(String).sort();
+  for (const expected of [
+    "Archive/Projects/Grouped page.md",
+    "Archive/Old/Deep section/Deep page.md",
+    "Archive-2/Legacy/Legacy page.md", // duplicate group name deduped per dir
+    "Projects/Meeting notes.md", // root sections unchanged
+  ]) {
+    assert.ok(tree.includes(expected), `expected ${expected} in ${tree.join(", ")}`);
+  }
+  assert.equal(
+    await fs.readFile(path.join(nbDir, "Archive", "Projects", "Grouped page.md"), "utf8"),
+    "# Grouped page\n\ngrouped\n",
+  );
+});
+
+test("sections option filters sections by id or name, incl. inside groups", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+
+  const api = makeApi();
+  api.listSectionGroups = async () => [{ id: "g-2", displayName: "Archive" }];
+  api.listSectionsInGroup = async (gid: string) =>
+    gid === "g-2" ? [{ id: "s-g2", displayName: "Legacy" }] : [];
+  const origPages = api.listPages;
+  api.listPages = async (sid: string) =>
+    sid === "s-g2" ? [{ id: "p-g2", title: "Legacy page" }] : await origPages(sid);
+  const origHtml = api.getPageHtml;
+  api.getPageHtml = async (pid: string) => (pid === "p-g2" ? "<p>legacy</p>" : await origHtml(pid));
+
+  const result = await exportNotebook(api, {
+    notebook: "Work Notes",
+    outDir,
+    sections: ["s-2", "legacy"], // by id and by name (case-insensitive)
+  });
+  assert.equal(result.pages, 2); // only Untitled (s-2) + Legacy page
+
+  const tree = (await fs.readdir(path.join(outDir, "Work Notes"), { recursive: true })).map(String).sort();
+  assert.deepEqual(tree, [
+    "Archive",
+    "Archive/Legacy",
+    "Archive/Legacy/Legacy page.md",
+    "Projects",
+    "Projects/Untitled.md",
+    "Projects/_images",
+    "Projects/_images/Untitled_1.png", // s-2's page has an image
+  ]);
 });
 
 test("exportNotebook rejects an unknown notebook and lists available ones", async () => {

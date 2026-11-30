@@ -25,6 +25,7 @@ import {
 } from "./html-to-md.ts";
 import { detectExtension, extFromUrl } from "./filetype.ts";
 import type { OneNoteApi } from "./graph/client.ts";
+import type { PageMeta, Section, SectionGroup } from "./model.ts";
 import { abbreviateName, sanitizeFilename, uniqueName } from "./sanitize.ts";
 
 export interface ExportOptions {
@@ -32,6 +33,11 @@ export interface ExportOptions {
   notebook: string;
   outDir: string;
   log?: (message: string) => void;
+  /**
+   * Section ids or display names to include (case-insensitive; default:
+   * all). Applies to root sections and sections inside groups.
+   */
+  sections?: string[];
 }
 
 export interface ExportResult {
@@ -86,7 +92,6 @@ export async function exportNotebook(
   const notebookDir = path.join(opts.outDir, sanitizeFilename(notebook.displayName));
   await fs.mkdir(notebookDir, { recursive: true });
 
-  const usedDirs = new Set<string>();
   const dirStates = new Map<string, DirState>();
   const stateFor = (dir: string): DirState => {
     let s = dirStates.get(dir);
@@ -109,11 +114,13 @@ export async function exportNotebook(
   let attachments = 0;
   let errors = 0;
 
-  const sections = await api.listSections(notebook.id);
-  for (const section of sections) {
+  // Sections and section groups, walked recursively — output folders mirror
+  // the group nesting. A section reachable both via the notebook and a group
+  // is exported once (deduped by id).
+  const writeSection = async (section: Section, dir: string): Promise<void> => {
     const sectionDir = path.join(
-      notebookDir,
-      uniqueName(usedDirs, sanitizeFilename(section.displayName)),
+      dir,
+      uniqueName(stateFor(dir).usedNames, sanitizeFilename(section.displayName)),
     );
     await fs.mkdir(sectionDir, { recursive: true });
 
@@ -238,6 +245,36 @@ export async function exportNotebook(
     };
 
     for (const root of roots) await writePage(root, sectionDir);
+  };
+
+  const writeGroup = async (group: SectionGroup, dir: string): Promise<void> => {
+    const groupDir = path.join(
+      dir,
+      uniqueName(stateFor(dir).usedNames, sanitizeFilename(group.displayName)),
+    );
+    await fs.mkdir(groupDir, { recursive: true });
+    for (const s of await api.listSectionsInGroup(group.id)) {
+      if (isSelected(s)) await writeSection(s, groupDir);
+    }
+    for (const g of await api.listChildSectionGroups(group.id)) await writeGroup(g, groupDir);
+  };
+
+  const sectionFilter = opts.sections?.length
+    ? new Set(opts.sections.map((s) => s.toLowerCase()))
+    : null;
+  const isSelected = (s: Section): boolean =>
+    !sectionFilter ||
+    sectionFilter.has(s.id.toLowerCase()) ||
+    sectionFilter.has(s.displayName.toLowerCase());
+
+  const seenSectionIds = new Set<string>();
+  for (const section of await api.listSections(notebook.id)) {
+    if (seenSectionIds.has(section.id) || !isSelected(section)) continue;
+    seenSectionIds.add(section.id);
+    await writeSection(section, notebookDir);
+  }
+  for (const group of await api.listSectionGroups(notebook.id)) {
+    await writeGroup(group, notebookDir);
   }
 
   return { notebookDir, pages, images, attachments, errors };
