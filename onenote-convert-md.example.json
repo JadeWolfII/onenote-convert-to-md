@@ -1,0 +1,14 @@
+{
+  "notebook": "Work",
+  "outDir": "./onenote-export",
+  "clientId": "",
+  "all": false,
+  "sections": [],
+  "frontmatter": true,
+  "importYamlProperties": true,
+  "noteNameAsTitle": true,
+  "linkStyle": "relative",
+  "highlightStyle": "mark",
+  "onConflict": "skip",
+  "dryRun": false
+}

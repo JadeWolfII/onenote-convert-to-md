@@ -22,7 +22,9 @@ holds only the material the agent works from.
   instead of being deleted
 - `reference/` — reference knowledge: commands, configuration, status, known
   quirks — extracted from the project `AGENTS.md`, plus project-wide guides.
-  Notable: `graph-html-limitations.md` (what the Graph API drops and the
+  Notable: `commands.md` (test/typecheck/compile/CLI-smoke commands),
+  `configuration.md` (settings file keys, CLI flags, precedence, token
+  cache), `graph-html-limitations.md` (what the Graph API drops and the
   converter cannot recover — e.g. tab-indented to-do paragraphs lose their
   level, so they export flat), `obsidian-quirks.md` (vault-side rendering
   quirks, e.g. Minimal theme hides table outer borders)

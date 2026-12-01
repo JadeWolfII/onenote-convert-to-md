@@ -25,6 +25,12 @@ export interface MdOptions {
    * place, and the attachment is listed at the end of the document.
    */
   attachmentResolver?: (href: string, text: string) => string | null;
+  /**
+   * How to render OneNote highlights (span background-color): "mark"
+   * (default) emits `==text==`; "color" keeps the highlight color as
+   * `<mark style="background-color:…">text</mark>`.
+   */
+  highlightStyle?: "mark" | "color";
 }
 
 interface Element {
@@ -46,7 +52,13 @@ const VOID = new Set([
   "link", "meta", "param", "source", "track", "wbr",
 ]);
 
-const SKIP = new Set(["script", "style", "head", "title", "meta", "link", "noscript", "template"]);
+const SKIP = new Set([
+  "script", "style", "head", "title", "meta", "link", "noscript", "template",
+  // OMML equation markup — `m:oMath` etc. parse as name "m" (the tag-name
+  // regex stops at ":"); the equation itself comes through as an <img>
+  // sibling, which the normal image pipeline keeps.
+  "m",
+]);
 
 const HEADINGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
 
@@ -151,7 +163,10 @@ export function parseHtml(html: string): Element {
     const tag = html.slice(lt + 1, gt);
     i = gt + 1;
     if (tag.startsWith("/")) {
-      const name = tag.slice(1).trim().toLowerCase();
+      // namespaced tags (m:oMath, svg:rect, …) open as their prefix ("m")
+      // because the name regex stops at ":" — strip the suffix here too so
+      // the closing tag matches the open element
+      const name = tag.slice(1).trim().toLowerCase().split(":")[0];
       for (let s = stack.length - 1; s > 0; s--) {
         if (stack[s].name === name) {
           stack.length = s;
@@ -175,6 +190,11 @@ export function parseHtml(html: string): Element {
 /** Escapes characters that would otherwise be interpreted as Markdown. */
 function escapeMd(text: string): string {
   return text.replace(/([\\`*_[\]])/g, "\\$1");
+}
+
+/** A Markdown inline link with the link text's brackets escaped. */
+export function mdLink(text: string, href: string): string {
+  return `[${text.replace(/\[/g, "\\[").replace(/\]/g, "\\]")}](${href})`;
 }
 
 /**
@@ -201,32 +221,113 @@ interface Style {
   italic: boolean;
   underline: boolean;
   strike: boolean;
+  /** Non-default background color (OneNote highlight), or null. */
+  highlight: string | null;
+  /** Explicit non-default text color → `<span style="color:…">` passthrough. */
+  color: string | null;
+  sub: boolean;
+  sup: boolean;
+}
+
+/** Parses an inline `style` attribute into lowercase property → value. */
+function cssDecls(css: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const decl of css.split(";")) {
+    const m = /^\s*([a-zA-Z-]+)\s*:\s*(.*?)\s*$/.exec(decl);
+    if (m) out.set(m[1].toLowerCase(), m[2]);
+  }
+  return out;
+}
+
+/** Colors OneNote serializes on default ("automatic") text — not worth a span. */
+const DEFAULT_COLORS = new Set(["#000", "#000000", "black", "#222222", "rgb(0,0,0)", "rgb(34,34,34)"]);
+/** Background values that mean "no highlight/box". */
+const DEFAULT_BG = /^(transparent|none|#fff|#ffffff|white|rgb\(255, ?255, ?255\))$/i;
+
+/** First color token of a background shorthand, or the background-color value. */
+function bgColorOf(decls: Map<string, string>): string {
+  const direct = decls.get("background-color");
+  if (direct) return direct;
+  const short = decls.get("background");
+  return short ? short.split(/\s+/)[0] : "";
 }
 
 function styleOf(el: Element): Style {
-  const style: Style = { bold: false, italic: false, underline: false, strike: false };
+  const style: Style = {
+    bold: false, italic: false, underline: false, strike: false,
+    highlight: null, color: null, sub: false, sup: false,
+  };
   if (el.name === "b" || el.name === "strong") style.bold = true;
   if (el.name === "i" || el.name === "em") style.italic = true;
   if (el.name === "u" || el.name === "ins") style.underline = true;
   if (el.name === "s" || el.name === "strike" || el.name === "del") style.strike = true;
-  const css = el.attrs["style"] ?? "";
-  if (/font-weight\s*:\s*(bold|[7-9]00)/i.test(css)) style.bold = true;
-  if (/font-style\s*:\s*italic/i.test(css)) style.italic = true;
-  const deco = /text-decoration(?:-line)?\s*:\s*([^;]+)/i.exec(css);
-  if (deco) {
-    if (/underline/.test(deco[1])) style.underline = true;
-    if (/line-through/.test(deco[1])) style.strike = true;
-  }
+  if (el.name === "sub") style.sub = true;
+  if (el.name === "sup") style.sup = true;
+  const decls = cssDecls(el.attrs["style"] ?? "");
+  if (/^(bold|[7-9]00)$/i.test(decls.get("font-weight") ?? "")) style.bold = true;
+  if (/^italic$/i.test(decls.get("font-style") ?? "")) style.italic = true;
+  const deco = decls.get("text-decoration") ?? decls.get("text-decoration-line") ?? "";
+  if (/underline/.test(deco)) style.underline = true;
+  if (/line-through/.test(deco)) style.strike = true;
+  const bg = bgColorOf(decls);
+  if (bg && !DEFAULT_BG.test(bg)) style.highlight = bg;
+  const color = decls.get("color");
+  if (color && !DEFAULT_COLORS.has(color.toLowerCase().replace(/\s+/g, ""))) style.color = color;
+  const va = (decls.get("vertical-align") ?? "").toLowerCase();
+  if (va === "super") style.sup = true;
+  if (va === "sub") style.sub = true;
   return style;
 }
 
-function wrap(text: string, style: Style): string {
+function wrap(text: string, style: Style, highlightStyle: "mark" | "color"): string {
   if (!text.trim()) return text;
   if (style.strike) text = `~~${text}~~`;
+  if (style.sub) text = `<sub>${text}</sub>`;
+  if (style.sup) text = `<sup>${text}</sup>`;
   if (style.bold) text = `**${text}**`;
   if (style.italic) text = `*${text}*`;
   if (style.underline) text = `<u>${text}</u>`;
+  if (style.highlight) {
+    text =
+      highlightStyle === "color"
+        ? `<mark style="background-color:${style.highlight}">${text}</mark>`
+        : `==${text}==`;
+  }
+  if (style.color) text = `<span style="color:${style.color}">${text}</span>`;
   return text;
+}
+
+/** Non-default background color of a block element (callout/note box), or null. */
+function blockBackground(el: Element): string | null {
+  const bg = bgColorOf(cssDecls(el.attrs["style"] ?? ""));
+  return bg && !DEFAULT_BG.test(bg) ? bg : null;
+}
+
+/** Indent level from a block's margin-left (OneNote indent unit ≈ 36pt), capped at 4. */
+function indentLevel(el: Element): number {
+  const ml = (cssDecls(el.attrs["style"] ?? "").get("margin-left") ?? "").trim();
+  const m = /^([\d.]+)\s*(pt|px|in|cm)?$/i.exec(ml);
+  if (!m) return 0;
+  const n = parseFloat(m[1]);
+  const unit = (m[2] ?? "pt").toLowerCase();
+  const pt = unit === "px" ? n * 0.75 : unit === "in" ? n * 72 : unit === "cm" ? n * 28.35 : n;
+  if (pt <= 0) return 0;
+  return Math.min(4, Math.max(1, Math.round(pt / 36)));
+}
+
+/** Prefixes every non-empty line with `&nbsp;` indent markers (visible indent, not a code block). */
+function indentLines(text: string, level: number): string {
+  if (level <= 0) return text;
+  const pad = "&nbsp;&nbsp;".repeat(level);
+  return text.split("\n").map((l) => (l ? pad + l : l)).join("\n");
+}
+
+/** Wraps block content as an Obsidian callout. */
+function calloutMd(inner: string): string {
+  // collapse the multi-newline paragraph gaps first, so one blank line
+  // between paragraphs becomes a single ">" line
+  const normalized = inner.replace(/\n{3,}/g, "\n\n");
+  return `> [!NOTE]\n${normalized.split("\n").map((l) => (l ? `> ${l}` : ">")).join("\n")}`;
 }
 
 function renderChildren(children: Node[], opts: MdOptions): string {
@@ -376,7 +477,7 @@ function render(node: Node, opts: MdOptions): string {
       // the bare URL: with the surrounding < > it is a CommonMark autolink,
       // and GFM autolinks bare URLs anyway, instead of noisy [url](url).
       if (text === href && !/\s/.test(href)) return href;
-      return `[${text.replace(/\[/g, "\\[").replace(/\]/g, "\\]")}](${href})`;
+      return mdLink(text, href);
     }
     case "object": {
       // File attachment placeholder: <object data-attachment="f.txt" data=".../$value">
@@ -386,7 +487,7 @@ function render(node: Node, opts: MdOptions): string {
       const label = name || href;
       const resolved = opts.linkResolver?.(href, label);
       if (resolved) return resolved;
-      return `[${label.replace(/\[/g, "\\[").replace(/\]/g, "\\]")}](${href})`;
+      return mdLink(label, href);
     }
     case "pre": {
       const code = rawText(el).replace(/\n$/, "");
@@ -431,7 +532,7 @@ function render(node: Node, opts: MdOptions): string {
   }
   // Inline element (span, font, small, ...) — honor inline styles.
   const inner = renderChildren(el.children, opts);
-  return wrap(inner, styleOf(el));
+  return wrap(inner, styleOf(el), opts.highlightStyle ?? "mark");
 }
 
 /** Matches a block consisting solely of hoisted-attachment cross-links. */
@@ -464,8 +565,17 @@ function leadingContentIndent(el: Element): string {
 
 /** Rendered inner text of a block, with its intentional leading indent kept. */
 function blockInner(el: Element, opts: MdOptions): string {
-  const inner = renderContainerChildren(el, opts).trim();
+  let inner = renderContainerChildren(el, opts).trim();
   if (!inner) return "";
+  if (el.name === "div" || el.name === "p") {
+    // A backgrounded div/p is a OneNote callout/note box → Obsidian callout.
+    // (No &nbsp; indent on top: it would sit before the `>` and break the
+    // blockquote.)
+    if (blockBackground(el)) return calloutMd(inner);
+    // A margin-left on the block indents the whole block (Graph drops tab
+    // indents on paragraphs, but block-level margin-left survives).
+    inner = indentLines(inner, indentLevel(el));
+  }
   const indent = leadingContentIndent(el);
   return indent ? indent + inner : inner;
 }
@@ -617,6 +727,30 @@ export function htmlToMd(html: string, opts: MdOptions = {}): string {
     })
     .join("\n");
   return (md ? `${md}\n\n` : "") + `## Attachments\n\n${items}`;
+}
+
+/**
+ * Note tags OneNote marks on elements via `data-tag` (checkboxes
+ * `to-do`/`to-do:completed` are list markers, not tags — excluded), in
+ * document order, deduped.
+ */
+export function extractTags(html: string): string[] {
+  const root = parseHtml(html);
+  const tags: string[] = [];
+  const seen = new Set<string>();
+  const walk = (node: Element) => {
+    for (const child of node.children) {
+      if (child.type !== "element") continue;
+      const tag = child.attrs["data-tag"];
+      if (tag && !/^to-do(:completed)?$/i.test(tag) && !seen.has(tag)) {
+        seen.add(tag);
+        tags.push(tag);
+      }
+      walk(child);
+    }
+  };
+  walk(root);
+  return tags;
 }
 
 /** Unique `src` values of all <img> tags in the HTML, in document order. */

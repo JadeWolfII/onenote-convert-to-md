@@ -137,9 +137,15 @@ export class GraphClient implements OneNoteApi {
    * can be filtered on server-side — so probe each level until empty.
    */
   private async listPagesWithLevels(sectionId: string): Promise<PageMeta[]> {
-    const pages = await this.paged<PageMeta>(
-      `${GRAPH}/me/onenote/sections/${sectionId}/pages?$select=id,title,createdDateTime,lastModifiedDateTime&$orderby=order`,
+    const raw = await this.paged<PageMeta & { links?: { oneNoteClientUrl?: { href?: string } } }>(
+      `${GRAPH}/me/onenote/sections/${sectionId}/pages?$select=id,title,createdDateTime,lastModifiedDateTime,links&$orderby=order`,
     );
+    // Keep the client URL (carries the page-id GUID used in onenote: links)
+    // as a flat field; the raw `links` object is not part of PageMeta.
+    const pages: PageMeta[] = raw.map(({ links, ...p }) => {
+      const href = links?.oneNoteClientUrl?.href;
+      return href ? { ...p, oneNoteClientUrl: href } : p;
+    });
     // Skip probing entirely when the section has no subpages at all.
     const anySub = await this.paged<PageMeta>(
       `${GRAPH}/me/onenote/sections/${sectionId}/pages?$filter=level ge 1&$select=id&$top=1`,

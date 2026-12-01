@@ -32,4 +32,13 @@ Instructions the agent follows when the skill is loaded...
   `../reference/`, plans in `../plans/`.
 - Add a skill when the same instructions are needed repeatedly across
   sessions; a one-off instruction belongs in the conversation or in
-  `../prompts/`.
+  `../prompts/`. The base system prompt (`../system-prompt.md`) says to create
+  a skill whenever it is beneficial — do not wait to be asked.
+
+## Current skills
+
+- `handle-export-discrepancy/` — a user-reported screenshot discrepancy
+  (case_N): diagnose from page HTML, fix, regression-test on the saved pages,
+  document in README/reference/journal
+- `implement-plan-step/` — work on a ROADMAP plan step: implement + test +
+  verify, then update plan doc, ROADMAP and journal in the same session

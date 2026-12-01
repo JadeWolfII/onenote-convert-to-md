@@ -11,7 +11,9 @@ limits of what the API serializes — the converter cannot recover them.
 - **Paragraph Tab-indent is dropped.** A `<p>` indented in OneNote via Tab
   arrives with no `margin-left`/`text-indent` and no leading whitespace
   (e.g. the "case-company TEST" block in Notebook/General/Connections). Only literal
-  typed spaces and `&#160;` survive — those are preserved (`&nbsp;`).
+  typed spaces and `&#160;` survive — those are preserved (`&nbsp;`). A
+  **block-level** `margin-left` (on a positioned div) does survive and is
+  rendered as a `&nbsp;&nbsp;` indent per 36pt level since 2026-12-01.
 - **Flat to-do paragraphs lose their level.** To-do items created as
   tab-indented paragraphs serialize as flat sibling
   `<p data-tag="to-do[:completed]">` with identical styles — no nesting info

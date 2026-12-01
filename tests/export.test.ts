@@ -106,33 +106,33 @@ test("exportNotebook builds the expected tree with _images/_attachments per sect
 
   assert.equal(
     await fs.readFile(path.join(nbDir, "Projects", "Guide", "Guide.md"), "utf8"),
-    "# Guide\n\nintro\n",
+    '---\ntitle: "Guide"\n---\n\n# Guide\n\nintro\n',
   );
   assert.equal(
     await fs.readFile(path.join(nbDir, "Projects", "Guide", "Step one", "Step one.md"), "utf8"),
-    "# Step one\n\nstep\n",
+    '---\ntitle: "Step one"\n---\n\n# Step one\n\nstep\n',
   );
   assert.equal(
     await fs.readFile(path.join(nbDir, "Projects", "Guide", "Step one", "Deep.md"), "utf8"),
-    "# Deep\n\ndeep\n",
+    '---\ntitle: "Deep"\n---\n\n# Deep\n\ndeep\n',
   );
 
   const page1 = await fs.readFile(path.join(nbDir, "Projects", "Meeting notes.md"), "utf8");
   assert.equal(
     page1,
-    "# Meeting\n\nDiscussed **roadmap**.\n\n![chart](_images/Meeting%20notes_1.png)\n\nSee [report.pdf](#attachments)\n\n## Attachments\n\n- [report.pdf](_attachments/report.pdf)\n",
+    '---\ntitle: "Meeting: notes"\n---\n\n# Meeting\n\nDiscussed **roadmap**.\n\n![chart](_images/Meeting%20notes_1.png)\n\nSee [report.pdf](#attachments)\n\n## Attachments\n\n- [report.pdf](_attachments/report.pdf)\n',
   );
 
   const page2 = await fs.readFile(path.join(nbDir, "Projects", "Meeting notes-2.md"), "utf8");
   assert.equal(
     page2,
-    "# Meeting notes\n\nno images\n\nAlso [report.pdf](#attachments)\n\n## Attachments\n\n- [report.pdf](_attachments/report_Meeting%20notes-2.pdf)\n",
+    '---\ntitle: "Meeting notes"\n---\n\n# Meeting notes\n\nno images\n\nAlso [report.pdf](#attachments)\n\n## Attachments\n\n- [report.pdf](_attachments/report_Meeting%20notes-2.pdf)\n',
   );
 
   const page3 = await fs.readFile(path.join(nbDir, "Projects", "Plex problem (draft).md"), "utf8");
   assert.equal(
     page3,
-    "# Plex problem (draft)\n\nplex\n\n![shot](_images/Plex%20problem%20%28draft%29_1.png)\n\n## Attachments\n\n- [data.json](_attachments/data.json)\n",
+    '---\ntitle: "Plex problem (draft)"\n---\n\n# Plex problem (draft)\n\nplex\n\n![shot](_images/Plex%20problem%20%28draft%29_1.png)\n\n## Attachments\n\n- [data.json](_attachments/data.json)\n',
   );
 
   const image = await fs.readFile(path.join(nbDir, "Projects", "_images", "Meeting notes_1.png"));
@@ -166,7 +166,7 @@ test("a page that fails to export is skipped with a warning, its subpages still 
     path.join(outDir, "Work Notes", "Projects", "Guide", "Step one", "Step one.md"),
     "utf8",
   );
-  assert.equal(guideStep, "# Step one\n\nstep\n");
+  assert.equal(guideStep, '---\ntitle: "Step one"\n---\n\n# Step one\n\nstep\n');
   // the failed page itself has no .md
   await assert.rejects(
     fs.stat(path.join(outDir, "Work Notes", "Projects", "Guide", "Guide.md")),
@@ -229,7 +229,7 @@ test("section groups nest as folders and are walked recursively; same section na
   }
   assert.equal(
     await fs.readFile(path.join(nbDir, "Archive", "Projects", "Grouped page.md"), "utf8"),
-    "# Grouped page\n\ngrouped\n",
+    '---\ntitle: "Grouped page"\ncreated: "2020-01-01T00:00:00Z"\n---\n\n# Grouped page\n\ngrouped\n',
   );
 });
 
@@ -275,4 +275,203 @@ test("exportNotebook rejects an unknown notebook and lists available ones", asyn
     exportNotebook(makeApi(), { notebook: "nope", outDir }),
     /Notebook not found: nope\. Available notebooks: Work Notes/,
   );
+});
+
+// --- step 2: frontmatter + link styles -------------------------------------
+
+const GUID_SRC = "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE";
+const GUID_TGT = "9E5FB65A-4920-4945-AFB1-AF58C8AFF650";
+const GUID_PARENT = "CCCCCCCC-DDDD-EEEE-FFFF-000000000000";
+const GUID_GHOST = "11111111-2222-3333-4444-555555555555";
+
+function makeLinkApi(): OneNoteApi {
+  const notebooks: Notebook[] = [{ id: "nb-1", displayName: "Links" }];
+  const sections: Section[] = [
+    { id: "s-a", displayName: "Alpha" },
+    { id: "s-b", displayName: "Beta" },
+  ];
+  const pages: Record<string, PageMeta[]> = {
+    "s-a": [
+      {
+        id: "p-src",
+        title: 'Say "hi" \\ ok',
+        createdDateTime: "2024-01-02T03:04:05Z",
+        lastModifiedDateTime: "2024-06-07T08:09:10Z",
+        oneNoteClientUrl: `onenote:#Source&page-id={${GUID_SRC}}&end`,
+      },
+    ],
+    "s-b": [
+      { id: "p-tgt", title: "Target page", oneNoteClientUrl: `onenote:#Target&page-id={${GUID_TGT}}&end` },
+      { id: "p-parent", title: "Parent", level: 0, oneNoteClientUrl: `onenote:#Parent&page-id={${GUID_PARENT}}&end` },
+      { id: "p-child", title: "Child", level: 1 },
+    ],
+  };
+  const html: Record<string, string> = {
+    "p-src":
+      `<p>Go to <a href="onenote:#Beta&page-id={${GUID_TGT}}&end">Target page</a> ` +
+      `or <a href="onenote:#Beta&page-id={${GUID_TGT}}&end">click here</a>.</p>` +
+      `<p><a href="onenote:#Nowhere&page-id={${GUID_GHOST}}&end">Ghost page</a> ` +
+      `and <a href="https://example.com/x">web</a>.</p>` +
+      `<p>Subpage parent: <a href="onenote:#Beta&page-id={${GUID_PARENT}}&end">Parent</a></p>` +
+      `<p><span data-tag="important">flagged</span> <span data-tag="question">huh</span> ` +
+      `<span data-tag="important">again</span></p>` +
+      `<p data-tag="to-do">a task, not a tag</p>`,
+    "p-tgt": `<p>target body</p>`,
+    "p-parent": `<p>parent body, <a href="onenote:#Alpha&page-id={${GUID_SRC}}&end">back</a></p>`,
+    "p-child": `<p>child body with <span style="background-color:#FFFF00">glow</span></p>`,
+  };
+  return {
+    listNotebooks: async () => notebooks,
+    listSections: async () => sections,
+    listSectionGroups: async (): Promise<SectionGroup[]> => [],
+    listChildSectionGroups: async (): Promise<SectionGroup[]> => [],
+    listSectionsInGroup: async (): Promise<Section[]> => [],
+    listPages: async (sectionId: string) => pages[sectionId] ?? [],
+    getPageHtml: async (pageId: string) => html[pageId] ?? "",
+    fetchResource: async () => {
+      throw new Error("no resources in this fixture");
+    },
+  };
+}
+
+test("frontmatter carries escaped title, timestamps and note tags; to-do is not a tag", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+
+  await exportNotebook(makeLinkApi(), { notebook: "Links", outDir, sections: ["Alpha"] });
+  // sanitizeFilename strips the quote/backslash from the file name; the raw title stays in frontmatter/H1
+  const src = await fs.readFile(path.join(outDir, "Links", "Alpha", "Say hi ok.md"), "utf8");
+  assert.ok(
+    src.startsWith(
+      '---\ntitle: "Say \\"hi\\" \\\\ ok"\ncreated: "2024-01-02T03:04:05Z"\nmodified: "2024-06-07T08:09:10Z"\ntags: ["important", "question"]\n---\n\n# Say "hi" \\ ok\n\n',
+    ),
+    `unexpected frontmatter:\n${src}`,
+  );
+  // the to-do paragraph is a task list item, not a tag
+  assert.ok(src.includes("- [ ] a task, not a tag"));
+  assert.ok(!src.includes('"to-do"'));
+});
+
+test("frontmatter: false keeps the old output (no YAML block)", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+
+  await exportNotebook(makeLinkApi(), {
+    notebook: "Links",
+    outDir,
+    sections: ["Beta"],
+    frontmatter: false,
+  });
+  const tgt = await fs.readFile(path.join(outDir, "Links", "Beta", "Target page.md"), "utf8");
+  assert.equal(tgt, "# Target page\n\ntarget body\n");
+});
+
+test("linkStyle relative rewrites onenote: page links to relative .md paths; unknown/web links untouched", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+
+  await exportNotebook(makeLinkApi(), { notebook: "Links", outDir }); // relative is the default
+  const src = await fs.readFile(path.join(outDir, "Links", "Alpha", "Say hi ok.md"), "utf8");
+  // cross-section link to a leaf page, percent-encoded, link text kept
+  assert.ok(src.includes("[Target page](../Beta/Target%20page.md)"), src);
+  assert.ok(src.includes("[click here](../Beta/Target%20page.md)"), src);
+  // link to a page with subpages targets its same-named .md inside the folder
+  assert.ok(src.includes("[Parent](../Beta/Parent/Parent.md)"), src);
+  // unmappable onenote: link and ordinary web link are left as-is
+  assert.ok(
+    src.includes(`[Ghost page](onenote:#Nowhere&page-id={${GUID_GHOST}}&end)`),
+    src,
+  );
+  assert.ok(src.includes("[web](https://example.com/x)"), src);
+  // back-link from the subpage parent: two levels up, encoded
+  const parent = await fs.readFile(path.join(outDir, "Links", "Beta", "Parent", "Parent.md"), "utf8");
+  assert.ok(parent.includes("[back](../../Alpha/Say%20hi%20ok.md)"), parent);
+});
+
+test("linkStyle wikilinks rewrites onenote: page links to [[Title]] / [[Title|alias]]", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+
+  await exportNotebook(makeLinkApi(), { notebook: "Links", outDir, linkStyle: "wikilinks" });
+  const src = await fs.readFile(path.join(outDir, "Links", "Alpha", "Say hi ok.md"), "utf8");
+  assert.ok(src.includes("[[Target page]]"), src); // text == title → no alias
+  assert.ok(src.includes("[[Target page|click here]]"), src); // distinct text → alias
+  assert.ok(src.includes("[[Parent]]"), src);
+  assert.ok(src.includes(`[Ghost page](onenote:#Nowhere&page-id={${GUID_GHOST}}&end)`), src);
+  const parent = await fs.readFile(path.join(outDir, "Links", "Beta", "Parent", "Parent.md"), "utf8");
+  // link text "back" differs from the title → alias form
+  assert.ok(parent.includes("[[Say \"hi\" \\ ok|back]]"), parent);
+});
+
+test("highlightStyle option reaches the renderer (mark default, color keeps the bg)", async (t) => {
+  const dir1 = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  const dir2 = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(dir1, { recursive: true, force: true });
+    await fs.rm(dir2, { recursive: true, force: true });
+  });
+
+  await exportNotebook(makeLinkApi(), { notebook: "Links", outDir: dir1, sections: ["Beta"] });
+  const def = await fs.readFile(path.join(dir1, "Links", "Beta", "Parent", "Child.md"), "utf8");
+  assert.ok(def.includes("==glow=="), def);
+
+  await exportNotebook(makeLinkApi(), {
+    notebook: "Links",
+    outDir: dir2,
+    sections: ["Beta"],
+    highlightStyle: "color",
+  });
+  const colored = await fs.readFile(path.join(dir2, "Links", "Beta", "Parent", "Child.md"), "utf8");
+  assert.ok(colored.includes('<mark style="background-color:#FFFF00">glow</mark>'), colored);
+});
+
+test("re-export keeps existing YAML properties (importYamlProperties default); managed keys recomputed", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+  const opts = { notebook: "Links", outDir, sections: ["Beta"] };
+
+  await exportNotebook(makeLinkApi(), opts);
+  const file = path.join(outDir, "Links", "Beta", "Target page.md");
+  // simulate the user editing properties in the vault copy
+  await fs.writeFile(
+    file,
+    '---\ntitle: "Renamed by user"\nstatus: done\n---\n\n# Target page\n\ntarget body\n',
+    "utf8",
+  );
+  await exportNotebook(makeLinkApi(), opts); // re-export
+  const md = await fs.readFile(file, "utf8");
+  assert.ok(md.includes('title: "Target page"'), md); // managed key recomputed
+  assert.ok(md.includes("status: done"), md); // user property preserved
+  assert.ok(!md.includes("Renamed by user"), md);
+
+  // opt out: existing properties are dropped
+  await exportNotebook(makeLinkApi(), { ...opts, importYamlProperties: false });
+  const md2 = await fs.readFile(file, "utf8");
+  assert.ok(!md2.includes("status: done"), md2);
+});
+
+test("noteNameAsTitle: false keeps the body without an added H1", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+  await exportNotebook(makeLinkApi(), {
+    notebook: "Links",
+    outDir,
+    sections: ["Beta"],
+    frontmatter: false,
+    noteNameAsTitle: false,
+  });
+  const tgt = await fs.readFile(path.join(outDir, "Links", "Beta", "Target page.md"), "utf8");
+  assert.equal(tgt, "target body\n");
 });

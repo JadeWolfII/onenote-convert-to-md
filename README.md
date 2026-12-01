@@ -65,3 +65,27 @@ Run (no build step needed — Node runs the TypeScript directly):
 Set the app registration's client id via `--client-id` or the
 `ONENOTE_CLIENT_ID` environment variable. The first run opens a device-code
 sign-in; the token is cached in `~/.onenote-convert-to-md/token.json`.
+
+## Configuration file
+
+Instead of long flag lists, options can live in a JSON settings file —
+copy `onenote-convert-md.example.json` to `.onenote-convert-md.json` in the
+working directory (or point `--config <path>` at it). CLI flags override the
+file; built-in defaults apply last. Full reference: [docs/settings.md](docs/settings.md).
+
+| Setting | Values | Default | Meaning |
+|---|---|---|---|
+| `notebook` | name or id | — | notebook to export (not needed with `all`) |
+| `outDir` | path | `./onenote-export` | output directory |
+| `clientId` | string | `$ONENOTE_CLIENT_ID` | Entra app registration client id (empty = unset) |
+| `all` | boolean | `false` | export all notebooks (batch), like `--all` |
+| `sections` | array of ids/names | all | only export these sections |
+| `frontmatter` | boolean | `true` | YAML frontmatter (title, created, modified, tags) per page |
+| `importYamlProperties` | boolean | `true` | on re-export, keep YAML properties already in the existing file (title/created/modified/tags are recomputed) |
+| `noteNameAsTitle` | boolean | `true` | use the note name as the page's `#` title |
+| `linkStyle` | `relative` \| `wikilinks` | `relative` | internal `onenote:` page links → relative .md links or `[[Page Title]]` |
+| `highlightStyle` | `mark` \| `color` | `mark` | highlights as `==text==`, or keep the color as `<mark style="background-color:…">` |
+| `onConflict` | `skip` \| `overwrite` \| `rename` | `skip` | what to do when an output file already exists |
+| `dryRun` | boolean | `false` | report what would be exported, write nothing |
+
+Unknown keys or wrong-typed values are reported as warnings and ignored.

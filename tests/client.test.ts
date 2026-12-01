@@ -85,7 +85,21 @@ test("section groups and group sections use the group endpoints; pages select ti
           : u.includes("/sections/") && u.includes("$filter=level ge 1")
             ? { value: [] }
             : u.includes("/pages")
-              ? { value: [{ id: "p-1", title: "A", createdDateTime: "2020-01-01T00:00:00Z", lastModifiedDateTime: "2020-06-01T00:00:00Z" }] }
+              ? {
+                  value: [
+                    {
+                      id: "p-1",
+                      title: "A",
+                      createdDateTime: "2020-01-01T00:00:00Z",
+                      lastModifiedDateTime: "2020-06-01T00:00:00Z",
+                      links: {
+                        oneNoteClientUrl: {
+                          href: "onenote:#A&page-id={9E5FB65A-4920-4945-AFB1-AF58C8AFF650}&end",
+                        },
+                      },
+                    },
+                  ],
+                }
               : { value: [] };
     return new Response(JSON.stringify(body), {
       status: 200,
@@ -99,12 +113,20 @@ test("section groups and group sections use the group endpoints; pages select ti
     assert.deepEqual(await client.listSectionsInGroup("g-1"), [{ id: "s-g", displayName: "Grouped" }]);
     const pages = await client.listPages("s-1");
     assert.deepEqual(pages, [
-      { id: "p-1", title: "A", createdDateTime: "2020-01-01T00:00:00Z", lastModifiedDateTime: "2020-06-01T00:00:00Z" },
+      {
+        id: "p-1",
+        title: "A",
+        createdDateTime: "2020-01-01T00:00:00Z",
+        lastModifiedDateTime: "2020-06-01T00:00:00Z",
+        oneNoteClientUrl: "onenote:#A&page-id={9E5FB65A-4920-4945-AFB1-AF58C8AFF650}&end",
+      },
     ]);
     assert.ok(calls.some((u) => u.includes("/notebooks/nb-1/sectionGroups?$select=id,displayName")));
     assert.ok(calls.some((u) => u.includes("/sectionGroups/g-1/sectionGroups?$select=id,displayName")));
     assert.ok(calls.some((u) => u.includes("/sectionGroups/g-1/sections?$select=id,displayName")));
-    assert.ok(calls.some((u) => u.includes("$select=id,title,createdDateTime,lastModifiedDateTime")));
+    assert.ok(
+      calls.some((u) => u.includes("$select=id,title,createdDateTime,lastModifiedDateTime,links")),
+    );
   } finally {
     globalThis.fetch = realFetch;
   }

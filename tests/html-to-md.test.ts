@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { encodeMdPath, extractAttachmentLinks, extractImageSrcs, htmlToMd } from "../src/html-to-md.ts";
+import { encodeMdPath, extractAttachmentLinks, extractImageSrcs, extractTags, htmlToMd } from "../src/html-to-md.ts";
 
 test("headings, paragraph and inline formatting", () => {
   const html = `<html><head><title>T</title></head><body>
@@ -343,4 +343,91 @@ test("divs act as blocks and empty output is clean", () => {
   assert.equal(htmlToMd(`<div>one</div><div></div><div>two</div>`), "one\n\ntwo");
   assert.equal(htmlToMd(""), "");
   assert.equal(htmlToMd("<p>   </p>"), "");
+});
+
+test("extractTags collects data-tag note tags, excluding to-do checkboxes, deduped in order", () => {
+  assert.deepEqual(
+    extractTags(
+      `<p><span data-tag="important">a</span><span data-tag="to-do">b</span>` +
+        `<span data-tag="question">c</span><span data-tag="important">d</span></p>` +
+        `<p data-tag="to-do:completed">e</p>`,
+    ),
+    ["important", "question"],
+  );
+  assert.deepEqual(extractTags(`<p>no tags</p>`), []);
+});
+
+test("highlight (background-color) renders as ==…==; default backgrounds ignored", () => {
+  assert.equal(
+    htmlToMd(`<p><span style="background-color:#FFFF00">marked</span> plain</p>`),
+    "==marked== plain",
+  );
+  assert.equal(htmlToMd(`<p><span style="background-color:#ffffff">x</span></p>`), "x");
+  assert.equal(htmlToMd(`<p><span style="background:transparent">x</span></p>`), "x");
+});
+
+test("text color passes through as a span; default text colors are skipped", () => {
+  assert.equal(
+    htmlToMd(`<p><span style="color:#ff0000">red</span></p>`),
+    '<span style="color:#ff0000">red</span>',
+  );
+  // OneNote serializes the automatic text color on most spans — no noise
+  assert.equal(htmlToMd(`<p><span style="font-size:9.5pt;color:#222222">body</span></p>`), "body");
+  assert.equal(htmlToMd(`<p><span style="color:black">b</span></p>`), "b");
+  assert.equal(htmlToMd(`<p><span style="color:rgb(0,0,0)">b</span></p>`), "b");
+});
+
+test("highlight + bold + color compose on one span", () => {
+  assert.equal(
+    htmlToMd(`<p><span style="color:#ff0000;background-color:#FFFF00;font-weight:bold">x</span></p>`),
+    '<span style="color:#ff0000">==**x**==</span>',
+  );
+});
+
+test("sub/superscript via tags and vertical-align", () => {
+  assert.equal(
+    htmlToMd(`<p>x<sup>2</sup> and H<sub>2</sub>O, <span style="vertical-align:super">3</span></p>`),
+    "x<sup>2</sup> and H<sub>2</sub>O, <sup>3</sup>",
+  );
+  assert.equal(htmlToMd(`<p><span style="vertical-align:sub">s</span></p>`), "<sub>s</sub>");
+});
+
+test("a backgrounded block div becomes an Obsidian callout", () => {
+  const md = htmlToMd(
+    `<div style="position:absolute;background-color:#E5F2FF"><p>First line</p><p>Second</p></div>`,
+  );
+  assert.ok(md.includes("> [!NOTE]\n> First line\n>\n> Second"), md);
+  // a white-background div is NOT a callout
+  assert.ok(!htmlToMd(`<div style="background-color:#fff"><p>x</p></div>`).includes("[!NOTE]"));
+});
+
+test("margin-left on a block indents with &nbsp; markers (36pt per level, capped at 4)", () => {
+  const md = htmlToMd(
+    `<div style="position:absolute;margin-left:36pt"><p>once</p></div>` +
+      `<div style="position:absolute;margin-left:144pt"><p>deep</p></div>`,
+  );
+  assert.ok(md.includes("&nbsp;&nbsp;once"), md);
+  assert.ok(md.includes("&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;deep"), md);
+});
+
+test("OMML equation markup is dropped, its <img> is kept", () => {
+  const md = htmlToMd(
+    `<p><m:oMath><m:r><m:t>x+1</m:t></m:r></m:oMath><img src="https://graph.example/r1/content" alt="eq"/></p>`,
+    { imageResolver: (src) => (src.includes("r1") ? "![eq](_images/p_1.png)" : null) },
+  );
+  assert.equal(md, "![eq](_images/p_1.png)");
+});
+
+test("highlightStyle \"color\" keeps the highlight color as <mark style=...>", () => {
+  assert.equal(
+    htmlToMd(`<p><span style="background-color:#FFC000">amber</span></p>`, { highlightStyle: "color" }),
+    '<mark style="background-color:#FFC000">amber</mark>',
+  );
+  // default ("mark") still uses ==…==
+  assert.equal(htmlToMd(`<p><span style="background-color:#FFC000">amber</span></p>`), "==amber==");
+  // color style composes with text color
+  assert.equal(
+    htmlToMd(`<p><span style="background-color:#FFFF00;color:#ff0000">x</span></p>`, { highlightStyle: "color" }),
+    '<span style="color:#ff0000"><mark style="background-color:#FFFF00">x</mark></span>',
+  );
 });

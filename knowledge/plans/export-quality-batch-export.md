@@ -50,27 +50,41 @@ checkboxes and commands; the CLI gets matching flags.
      `PageMeta` carries both; verified live that Graph returns them).
    - Tests: fake API with nested groups + leveled pages → expected tree.
 2. **Core: frontmatter + links**
-   - YAML frontmatter per page (hand-rolled emitter, no yaml dep):
+   - ~~YAML frontmatter per page (hand-rolled emitter, no yaml dep)~~ **done 2026-12-01**:
      `title`, `created`, `modified`, `tags` (extracted from page HTML where
-     OneNote marks them).
-   - Link styles: build a page-id → output-path map in a first pass, then
-     rewrite internal page links during rendering. `relative` (default,
-     current behavior) or `wikilinks` (`[[Page Title]]`). Unmappable
-     `onenote:` links are left as-is.
+     OneNote marks them — `data-tag` attributes minus to-do checkboxes).
+     Default **on** (`ExportOptions.frontmatter`, `false` opts out).
+   - ~~Link styles~~ **done 2026-12-01**: `exportNotebook` now plans the whole
+     output tree in a first pass (same name-dedupe order as the write pass)
+     and builds a page-id → output-path map keyed by the Graph id and the
+     `page-id={GUID}` from `links.oneNoteClientUrl.href` (pages `$select`
+     gained `links`); internal `onenote:` links are rewritten during
+     rendering — `relative` (default): `[text](../Section/Page%20Name.md)`;
+     `wikilinks`: `[[Page Title]]` / `[[Page Title|alias]]`. Unmappable
+     `onenote:` links and web links are left as-is.
    - Tests: fixtures for frontmatter escaping, id→path rewriting, wiki-link
-     style, unknown links untouched.
+     style, unknown links untouched (64 tests pass).
 2b. **Core: formatting fidelity** (added 2026-11-28 with the user — current
     renderer covers headings, bold/italic/underline/strike (tags + CSS),
     links, images, lists incl. task lists, tables, blockquote, code, hr;
-    OneNote extras to map):
-   - Highlight (`background-color` on spans) → `==text==` (or `<mark>`
-     behind an option).
-   - Text color (`color:`) → `<span style="color:…">` HTML passthrough.
-   - Callout/note boxes (backgrounded divs) → `> [!NOTE]`-style blockquote.
-   - Sub/superscript (`vertical-align: super|sub`) → `<sub>`/`<sup>`.
-   - Indentation (`margin-left` levels) → nested list indentation.
-   - Equations (OMML) → keep as embedded image; optional LaTeX later.
-   - Decide per-item when implementing; validate against real pages.
+    OneNote extras to map) — **done 2026-12-01**:
+   - ~~Highlight (`background-color` on spans)~~ → `==text==` (default
+     backgrounds white/transparent/none ignored).
+   - ~~Text color (`color:`)~~ → `<span style="color:…">` passthrough, except
+     the "automatic" defaults OneNote serializes everywhere (`#000`, black,
+     `#222222`, rgb(0,0,0), rgb(34,34,34)) — skipped to avoid noise.
+   - ~~Callout/note boxes (backgrounded divs/p)~~ → Obsidian callout
+     `> [!NOTE]` with each paragraph line `> `-prefixed.
+   - ~~Sub/superscript~~ → `<sub>`/`<sup>` via tags or
+     `vertical-align: super|sub`.
+   - ~~Indentation~~ → block `margin-left` indents the block's lines with
+     `&nbsp;&nbsp;` per level (36pt/level, capped at 4) — visible indent that
+     is not a code block. (Graph still drops tab indents on plain paragraphs.)
+   - ~~Equations (OMML)~~ → OMML markup skipped (namespaced `m:*` tags parse
+     as `m`; closing tags now match across the `:`), the equation's `<img>`
+     keeps flowing through the image pipeline.
+   - Validated against the 7 saved real page HTMLs: only the intended color
+     spans changed (5/7 byte-identical); 71 tests pass.
    - Tests: HTML fixtures per mapping.
 3. **Core: export options + history**
    - `exportNotebook` options object: `frontmatter?: boolean`,
@@ -87,9 +101,19 @@ checkboxes and commands; the CLI gets matching flags.
    outDir, ...options })` looping `exportNotebook` per notebook into
    `<out>/<notebook>/`, sequential, with combined progress callback and
    cancellation.
-5. **CLI flags** — `--sections`, `--frontmatter/--no-frontmatter`,
-   `--link-style`, `--on-conflict`, `--dry-run`, `--all` (batch, all
-   notebooks) — thin mapping onto the new core options.
+5. **CLI flags / settings file** — a JSON settings file
+   (`.onenote-convert-md.json` in the cwd, or `--config <path>`; example at
+   `onenote-convert-md.example.json`) is **done 2026-12-01** (`src/config.ts`;
+   CLI flags > file > defaults; unknown/wrong keys warned and ignored):
+   `notebook`, `outDir`, `clientId`, `all` (`--all` batch loop in the CLI),
+   `sections`, `frontmatter`, `importYamlProperties` (default true — re-export
+   keeps YAML properties of the existing file, managed keys recomputed),
+   `noteNameAsTitle` (default true — note name becomes the `#` title),
+   `linkStyle`, `highlightStyle` (`mark` = `==text==`, `color` =
+   `<mark style="background-color:…">` keeping the highlight color),
+   `onConflict`, `dryRun`. Remaining CLI flags: `--sections`,
+   `--frontmatter/--no-frontmatter`, `--link-style`, `--on-conflict`,
+   `--dry-run` — thin mappings onto the core options.
 6. **Extension UI**
    - Settings: `onenoteConvert.clientId` (exists), `linkStyle`,
      `frontmatter`, `onConflict`, `defaultOutDir`.
@@ -100,8 +124,10 @@ checkboxes and commands; the CLI gets matching flags.
    - Conflict policy: per-run QuickPick if not set in settings.
    - After export, the history diff (added/changed/unchanged) goes to the
      output channel; long batch runs use `withProgress` + cancellation.
-7. **Docs** — extend `docs/vscode_extension.md` and README with the new
-   settings, CLI flags, frontmatter format and history file.
+7. **Docs** — `docs/settings.md` **done 2026-12-01** (settings file, all keys
+   with defaults, CLI flags, precedence, validation, examples; linked from
+   README and `docs/README.md`). Remaining: extend `docs/vscode_extension.md`
+   and README with the history file format once step 3 lands.
 8. **Validate** — F5 walkthrough on a real notebook with section groups,
    subpages, tags and cross-page links; CLI `--dry-run` and re-export diff.
 

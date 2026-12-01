@@ -23,6 +23,12 @@ export interface PageMeta {
   level?: number;
   createdDateTime?: string;
   lastModifiedDateTime?: string;
+  /**
+   * `links.oneNoteClientUrl.href` from the page resource — an `onenote:` URL
+   * whose `page-id={GUID}` is how internal links to this page look in page
+   * HTML (the Graph resource `id` itself is a different, `0-…!…` form).
+   */
+  oneNoteClientUrl?: string;
 }
 
 export interface TokenData {

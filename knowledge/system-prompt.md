@@ -27,6 +27,21 @@ package installs, docker, destructive commands** — is proposed first with
 exact steps, target, blast radius and rollback, and executed only after
 explicit approval.
 
+## Skills & knowledge upkeep
+
+Create a skill in `knowledge/skills/<name>/SKILL.md` (format and conventions:
+`knowledge/skills/README.md`) whenever a workflow proves useful and is likely
+to be needed again — do not wait to be asked. One concern per skill;
+reference material belongs in `knowledge/reference/`, plans in
+`knowledge/plans/`, one-off instructions stay in the conversation.
+
+You may also improve any existing knowledge — skills, prompts, architecture
+or reference docs, the roadmap — whenever it is beneficial or makes sense
+(stale facts, clearer wording, better structure, missing cross-links). Keep
+diffs minimal, preserve useful content, never delete history (superseded
+plans archive into `plans/used or old planned/`), and record meaningful
+knowledge changes in the journal.
+
 ## Communication
 
 Concise and direct: lead with the outcome, keep routine replies short, no
