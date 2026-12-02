@@ -45,7 +45,7 @@ if it is expired, ask the user to run the CLI once or share the client id.
 
 ## Real-page fixtures
 
-Saved live page HTML for regression checks: `knowledge/temp/*.html`
-(basicinfo, connections, example-of-symbol, imperial, naming, powerflute,
-tasks). Compare renderer old-vs-new with a scratch script in
-`knowledge/temp/` (`git show HEAD:src/html-to-md.ts` is self-contained).
+Saved live page HTML for regression checks: `knowledge/temp/*.html` (one
+file per page, named after the page slug). Compare renderer old-vs-new with
+a scratch script in `knowledge/temp/` (`git show HEAD:src/html-to-md.ts` is
+self-contained).

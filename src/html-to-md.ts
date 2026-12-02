@@ -75,7 +75,7 @@ const NAMED_ENTITIES: Record<string, string> = {
 
 /**
  * Percent-encodes a relative path for use as a Markdown link target
- * (`_images/Plex problem (1).png` → `_images/Plex%20problem%20%281%29.png`),
+ * (`_images/My note (1).png` → `_images/My%20note%20%281%29.png`),
  * keeping the `/` separators.
  */
 export function encodeMdPath(relPath: string): string {
@@ -210,7 +210,7 @@ function normalizeText(text: string): string {
     // OneNote encodes a soft line break / inline-object placeholder as
     // &#xFFFC; (decoded to U+FFFC) — render it as a real line break so e.g.
     // pasted code keeps one statement per line instead of one long line
-    // with ￼ glyphs (case_7, "UTC updates by case-author").
+    // with ￼ glyphs (case_7).
     .replace(/\uFFFC/g, "\n")
     .replace(/\u00A0/g, "&nbsp;") // OneNote encodes indent/blank lines as &#160;
     .replace(/(?<=\S) {2,}(?=\S)/g, (m) => "&nbsp;".repeat(m.length));
@@ -361,7 +361,7 @@ function renderList(el: Element, opts: MdOptions): string {
     } else if (!SKIP.has(child.name)) {
       // OneNote can nest non-<li> elements directly inside a list (e.g. a
       // pasted <img> as a child of <ul>) — render them in place so they are
-      // not lost (case_9, case-page: image downloaded but never referenced).
+      // not lost (case_9: image downloaded but never referenced).
       const r = render(child, opts).trim();
       if (r) lines.push(r);
     }
@@ -414,7 +414,7 @@ function renderTable(el: Element, opts: MdOptions): string {
       .filter((c): c is Element => c.type === "element" && (c.name === "td" || c.name === "th"))
       // A pipe-table cell cannot contain a literal newline — keep multi-line
       // cell content (e.g. one list entry per line in OneNote) as <br>, which
-      // Obsidian renders as a line break inside the cell (case_8, "Server").
+      // Obsidian renders as a line break inside the cell (case_8).
       .map((c) =>
         renderChildren(c.children, opts)
           .split("\n")
@@ -638,7 +638,7 @@ function cleanup(md: string): string {
     .trim()
     .replace(/^---\n\n/, ""); // no separator before the first block
   // Tighten runs of single-line plain paragraphs (unmarked lists, e.g. a
-  // column of movie titles, or two Enter-adjacent lines like in "case-page") and
+  // column of movie titles, or two Enter-adjacent lines) and
   // runs of indented lines (code blocks, e.g. SQL pasted into OneNote): join
   // them with single newlines so they form one block instead of separate
   // paragraphs with blank lines between. In OneNote, consecutive paragraphs

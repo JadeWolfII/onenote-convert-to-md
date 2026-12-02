@@ -6,10 +6,11 @@ user-invocable: true
 
 # Handling a reported export discrepancy (case_N)
 
-Workflow proven on case_2 … case_9:
+Workflow proven on the past reported cases:
 
 1. **Get the facts**: note path, what OneNote shows vs. what the export shows
-   (screenshots live outside the repo; the export under `export/`).
+   (screenshots and real exports stay outside the public repo — the export
+   under `export/` is gitignored; keep case details in the private journal).
 2. **Get the page HTML**: check `knowledge/temp/*.html` for a saved live
    fetch; otherwise do a read-only `GET /me/onenote/pages/{id}/content`
    (`Accept: text/html`) and save it as `knowledge/temp/<page>-page.html`.

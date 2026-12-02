@@ -4,7 +4,7 @@
   "description": "Export OneNote notebooks to a Markdown file tree — sidebar notebook/section picker with checkboxes, sign-in, export with progress.",
   "version": "0.1.0",
   "private": true,
-  "publisher": "local",
+  "publisher": "JadeWolfII",
   "engines": {
     "vscode": "^1.85.0"
   },

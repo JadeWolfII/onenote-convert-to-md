@@ -193,7 +193,7 @@ test("runs of 2+ single-line plain paragraphs are tightened (unmarked lists)", (
   assert.equal(htmlToMd(`<p>one</p><p>two</p>`), "one\ntwo");
 });
 
-test("link whose text equals the URL exports as a bare URL (case_9, case-page 'From <url>')", () => {
+test("link whose text equals the URL exports as a bare URL (case_9 follow-up: link text == URL → bare autolink)", () => {
   // OneNote's cite renders as From <a href="u">u</a> — [u](u) is noisy;
   // bare URL + the surrounding < > is a CommonMark autolink in renderers
   assert.equal(
@@ -205,7 +205,7 @@ test("link whose text equals the URL exports as a bare URL (case_9, case-page 'F
   assert.equal(htmlToMd(`<p><a href="https://x.y/z">click here</a></p>`), "[click here](https://x.y/z)");
 });
 
-test("case_9 (case-page): <img> nested directly in <ul> is not lost", () => {
+test("case_9: <img> nested directly in <ul> is not lost", () => {
   // OneNote puts a pasted image as a direct child of <ul> (not inside <li>);
   // the image was downloaded but never referenced in the Markdown
   const html = `<ul><img src="https://graph.example/resources/abc/$value" alt="Machine generated alternative text: OCR junk" /><li>TESTSERVER01</li><li><br /></li></ul>`;
@@ -220,7 +220,7 @@ test("case_9 (case-page): <img> nested directly in <ul> is not lost", () => {
   );
 });
 
-test("case_8 (Server): multi-line table cell keeps line breaks as <br>", () => {
+test("case_8: multi-line table cell keeps line breaks as <br>", () => {
   // a GFM pipe-table cell cannot hold a literal newline; <br> renders as a
   // line break inside the cell in Obsidian
   const html = `<table><tr><th>note</th><th>time</th></tr>
@@ -237,7 +237,7 @@ test("case_8 (Server): multi-line table cell keeps line breaks as <br>", () => {
   );
 });
 
-test("case_7 (UTC updates by case-author): &#xFFFC; soft line breaks become real line breaks", () => {
+test("case_7: &#xFFFC; soft line breaks become real line breaks", () => {
   // Graph encodes OneNote's soft line break / inline-object placeholder as
   // &#xFFFC; (U+FFFC) and the indent as &#160; — all inside one <p>; the
   // export must keep one statement per line, not one long line with ￼ glyphs
@@ -248,7 +248,7 @@ test("case_7 (UTC updates by case-author): &#xFFFC; soft line breaks become real
   );
 });
 
-test("case_5 (case-page): Enter-adjacent paragraphs stay tight, explicit blank line survives", () => {
+test("case_5: Enter-adjacent paragraphs stay tight, explicit blank line survives", () => {
   // two <p>s in one positioned OneNote block = adjacent lines in OneNote
   // (no empty paragraph between) — no blank line in the export
   const adjacent = `<div style="position:absolute;top:100pt"><p>T-1001 : 01.3 - Testing, others</p><p>T-1002/1.2.3  grade report</p></div>`;

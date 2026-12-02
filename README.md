@@ -1,100 +1,121 @@
 # onenote-convert-to-md
 
-CLI tool that converts OneNote notebooks into Markdown files — for people
-migrating their notes out of OneNote. Notebooks, sections, pages and
-attachments are fetched via the Microsoft Graph API and rendered as a
-Markdown file tree.
+Convert **OneNote notebooks to a Markdown file tree** — for people migrating
+their notes out of OneNote (e.g. into Obsidian). Notebooks, sections, section
+groups, pages and attachments are fetched via the Microsoft Graph API and
+rendered as Markdown.
 
-## Tech stack
+Comes in two forms sharing one zero-dependency core:
 
-- TypeScript (strict mode), Node.js 22.18+ (runs the `.ts` sources directly,
-  no build step, zero runtime dependencies)
-- Microsoft Graph API (OAuth device-code flow) for OneNote data — `Notes.Read` permission
-- `node:test` for tests; conventional commits
+- **CLI** — `npm start -- …` (Node.js 22.18+, TypeScript sources run directly,
+  no build step)
+- **VS Code extension** — sidebar notebook/section picker with checkboxes,
+  sign-in, export with progress, dry-run and conflict handling
+  (`vscode-extension/`, also as `.vsix`)
 
-## Repository
+## Features
 
-- GitHub: <https://github.com/JadeWolfII/onenote-convert-to-md> (created)
+- One `.md` per page: section folders mirror the notebook/section-group
+  structure; a page with subpages becomes a folder with a same-named `.md`
+- YAML frontmatter per page (`title`, `created`, `modified`, `tags`)
+- Internal OneNote page links rewritten — relative `.md` links (default) or
+  Obsidian `[[wikilinks]]`
+- Rich formatting: headings, emphasis, task lists (`- [ ]`/`- [x]`), nested
+  lists, tables (multi-line cells via `<br>`), images, attachments, code,
+  highlights (`==text==` or color-preserving `<mark>`), text colors, callouts
+  (`> [!NOTE]`), sub/superscript, indentation
+- Images land in `_images/`, file attachments in `_attachments/` (hoisted
+  under `## Attachments`); extensions sniffed from content
+- Safe re-runs: `onConflict` policy (`skip` default / `overwrite` / `rename`),
+  `dryRun` manifest, and `.onenote-export.json` history with an
+  added/changed/unchanged/removed diff report per run
+- Batch export of all notebooks (`--all`), section filtering
+- Resilient: Graph calls retry on 429/5xx with backoff; a failed page is
+  skipped with a warning and counted, never aborting the export
 
-## Layout
+## Quick start
 
-- `src/` — converter core (Graph client, OneNote model, Markdown renderer)
-  and CLI entry
-- `vscode-extension/` — VS Code extension wrapping the core (sidebar section
-  picker + export); see `docs/vscode_extension.md`
-- `tests/` — tests
-- `docs/` — human-facing documentation
-- `knowledge/` — AI workspace knowledge (skills, prompts, plans, reference,
-  architecture, journal); see `knowledge/README.md`
+Prerequisites: Node.js 22.18+ and a Microsoft Entra app registration with
+the `Notes.Read` delegated permission — step-by-step (≈5 min, free) in
+[`docs/setup_entra_app.md`](docs/setup_entra_app.md).
 
-## Known limitations & reported discrepancies
+```bash
+# list your notebooks
+npm start -- list
 
-Discrepancies found while comparing real exports against OneNote/Obsidian
-screenshots (case_2 … case_6; screenshots live outside this repo, the notes
-are under `export/`). Fixed items are covered by regression tests; the rest
-are limits of what the Graph API serializes or of the Obsidian theme — detail
-in `knowledge/reference/graph-html-limitations.md` and
-`knowledge/reference/obsidian-quirks.md`.
+# export one notebook (device-code sign-in on first run; the token is cached
+# in ~/.onenote-convert-to-md/token.json)
+ONENOTE_CLIENT_ID=<your-client-id> npm start -- export --notebook "My Notebook" --out ./export
 
-| Case | Note | Discrepancy | Status |
-|---|---|---|---|
-| case_2 | Notebook/Knowledge base/… "From imperial to metric" | `&nbsp;` entities showed literally inside indented code blocks | fixed — entities reverted to plain spaces on code-block lines |
-| case_3 | Notebook/General/Basic info | `&#160;`-encoded indents and blank lines (SSID block) lost | fixed — survive as `&nbsp;` / blank lines |
-| case_4 | "From imperial to metric" | consecutive code lines exported as separate blocks with gaps | fixed — runs of indented lines tighten into one code block |
-| case_5 | Notebook/General/case-page | blank line inserted between Enter-adjacent lines | fixed — plain paragraph runs of 2+ tighten; explicit blank lines kept |
-| case_6 | Notebook/Tasks/New naming problems | to-do sub-items (DEV/PROD under MNI/Panka) exported flat | **known limitation** — Graph drops the level of tab-indented to-do paragraphs (no indent info in the HTML at all); real `<ul>` nesting exports correctly |
-| case_7 | Notebook/Webreports/UTC updates by case-author | code exported as one long line with `￼` object-placeholder glyphs | fixed — OneNote's soft line breaks (`&#xFFFC;`/U+FFFC) now render as real line breaks; `&#160;` indents survive as `&nbsp;` |
-| case_8 | Notebook/VSTS reports/Server | multi-line table cell exported as one wrapped line — line breaks between entries lost | fixed — cell lines are joined with `<br>`, which Obsidian renders as a line break inside the pipe-table cell |
-| case_9 | Notebook/Projects/case-page/case-page | pasted image missing from the export (file downloaded to `_images/` but never referenced) | fixed — OneNote nests the `<img>` directly inside `<ul>`; non-`<li>` list children are now rendered in place |
-| case_9 follow-up | Notebook/Projects/case-page/case-page ("From" line) | link rendered as noisy `[url](url)` when the link text is the URL itself | fixed — bare URL emitted; with the surrounding `From <…>` it is a CommonMark autolink, clickable in Obsidian |
-| — | Notebook/General/Connections | leading paragraph Tab-indent not exported | **known limitation** — same Graph gap (only literal spaces/`&#160;` survive) |
-| — | any table | no outer border in Obsidian | not the converter — the Minimal theme's CSS (snippet in `knowledge/reference/obsidian-quirks.md`) |
+# export everything, or preview a run without writing anything
+npm start -- export --all --out ./migration
+npm start -- export --notebook "My Notebook" --dry-run
+```
 
-## Getting started
-
-Prerequisites: Node.js 22.18+, a Microsoft Entra app registration with the
-`Notes.Read` permission (step-by-step guide in `docs/setup_entra_app.md`).
-
-Run (no build step needed — Node runs the TypeScript directly; the `--` after
-`npm start` is required so npm forwards the arguments to the CLI):
-
-- `npm start -- list` — list your OneNote notebooks
-- `npm start -- export --notebook <name|id> --out ./export` — export one notebook
-- `npm test` — run the test suite
-- `npm install && npm run typecheck` — optional, type-checks with `tsc`
-
-Set the app registration's client id via `--client-id` or the
-`ONENOTE_CLIENT_ID` environment variable. The first run opens a device-code
-sign-in; the token is cached in `~/.onenote-convert-to-md/token.json`.
-Full usage guide (commands, settings file, all options, output structure):
-[docs/usage.md](docs/usage.md).
+Note the `--` after `npm start` — without it npm swallows the arguments.
+All flags also accept `--flag=value`. Run the test suite with `npm test`.
 
 ## Configuration file
 
-Instead of long flag lists, options can live in a JSON settings file —
-copy `onenote-convert-md.example.json` to `.onenote-convert-md.json` in the
-working directory (or point `--config <path>` at it). CLI flags override the
-file; built-in defaults apply last. Full reference: [docs/settings.md](docs/settings.md).
+Instead of long flag lists, options can live in a JSON settings file — copy
+[`onenote-convert-md.example.json`](onenote-convert-md.example.json) to
+`.onenote-convert-md.json` in the working directory (or point `--config
+<path>` at it). Precedence: **CLI flag > settings file > env var > default**.
 
 | Setting | Values | Default | Meaning |
 |---|---|---|---|
 | `notebook` | name or id | — | notebook to export (not needed with `all`) |
 | `outDir` | path | `./onenote-export` | output directory |
 | `clientId` | string | `$ONENOTE_CLIENT_ID` | Entra app registration client id (empty = unset) |
-| `all` | boolean | `false` | export all notebooks (batch), like `--all` |
+| `all` | boolean | `false` | export all notebooks (batch) into `<outDir>/<notebook>/` |
 | `sections` | array of ids/names | all | only export these sections |
-| `frontmatter` | boolean | `true` | YAML frontmatter (title, created, modified, tags) per page |
-| `importYamlProperties` | boolean | `true` | on re-export, keep YAML properties already in the existing file (title/created/modified/tags are recomputed) |
+| `frontmatter` | boolean | `true` | YAML frontmatter per page |
+| `importYamlProperties` | boolean | `true` | on re-export, keep YAML properties already in the existing file |
 | `noteNameAsTitle` | boolean | `true` | use the note name as the page's `#` title |
-| `linkStyle` | `relative` \| `wikilinks` | `relative` | internal `onenote:` page links → relative .md links or `[[Page Title]]` |
-| `highlightStyle` | `mark` \| `color` | `mark` | highlights as `==text==`, or keep the color as `<mark style="background-color:…">` |
+| `linkStyle` | `relative` \| `wikilinks` | `relative` | internal page links → relative `.md` links or `[[Page Title]]` |
+| `highlightStyle` | `mark` \| `color` | `mark` | highlights as `==text==` or `<mark style="background-color:…">` |
 | `onConflict` | `skip` \| `overwrite` \| `rename` | `skip` | what to do when an output file already exists |
-| `dryRun` | boolean | `false` | report what would be exported, write nothing |
+| `dryRun` | boolean | `false` | manifest + diff report, writes nothing |
 
-Unknown keys or wrong-typed values are reported as warnings and ignored.
+Full reference: [`docs/usage.md`](docs/usage.md) (usage guide),
+[`docs/settings.md`](docs/settings.md) (per-option details).
 
-Every export also writes `.onenote-export.json` into the notebook's output
-folder (sha1 per output file); re-runs report
-`N added, N changed, N unchanged, N removed` against it. Use
-`--dry-run` / `"dryRun": true` for a manifest + diff without writing
-anything. Details: [docs/usage.md](docs/usage.md), [docs/settings.md](docs/settings.md).
+## VS Code extension
+
+`vscode-extension/` wraps the same core: sidebar tree of
+notebooks → section groups → sections with checkboxes (notebook-level too),
+device-code sign-in sharing the CLI's token cache, **Export selected…** /
+**Dry run selected…** / **Filter pages…** commands plus title-bar buttons and
+per-item right-click actions, progress with cancellation, and the export
+history diff in the output channel. Build a package with
+`cd vscode-extension && npm run package` (`.vsix`); setup, F5 dev host and
+marketplace publishing are documented in
+[`docs/vscode_extension.md`](docs/vscode_extension.md).
+
+## Known limitations
+
+Mostly limits of what the Graph API serializes into page HTML (details in
+`knowledge/reference/graph-html-limitations.md`):
+
+- Tab-indented plain paragraphs lose their indent (only literal spaces and
+  `&#160;` survive; block-level indents are kept)
+- Tab-indented to-do *paragraphs* export flat — real nested `<ul>` lists
+  export correctly
+- Page `level`/`order` are not serialized for consumer accounts; subpage
+  levels are probed server-side instead
+- Visual-only layout (floating text boxes, absolute positioning) exports as
+  separated blocks
+
+## Development
+
+- `npm test` — `node:test` suite (104 tests), no build step
+- `src/` — converter core (`graph/` client+auth, `export.ts`,
+  `html-to-md.ts`, `frontmatter.ts`, `config.ts`, `args.ts`, `cli.ts`)
+- `tests/`, `docs/`, `vscode-extension/`, `knowledge/` (AI workspace:
+  skills, prompts, plans, reference, journal)
+- TypeScript strict, zero runtime dependencies; type-check with the
+  extension's toolchain (see `knowledge/reference/commands.md`)
+
+## Repository
+
+<https://github.com/JadeWolfII/onenote-convert-to-md>
