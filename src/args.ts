@@ -1,0 +1,107 @@
+// CLI argument parsing — kept separate from cli.ts so it is unit-testable
+// (cli.ts runs main() on import).
+//
+// Both `--flag value` and `--flag=value` forms are accepted. Path-valued
+// options (`--out`, `--config`) expand a leading `~` to the user's home
+// directory, so `--config="~/onenote-convert-md.json"` works even though the
+// shell does not expand `~` inside quotes.
+
+import os from "node:os";
+import path from "node:path";
+
+export interface Args {
+  command: "list" | "export";
+  notebook?: string;
+  out?: string;
+  clientId?: string;
+  all?: boolean;
+  config?: string;
+  dryRun?: boolean;
+  onConflict?: string;
+  /** Comma-separated section names/ids (from `--sections a,b,c`). */
+  sections?: string;
+  frontmatter?: boolean;
+  linkStyle?: string;
+  highlightStyle?: string;
+  help?: boolean;
+}
+
+/** Expands a leading `~` or `~/…` to the user's home directory. */
+export function expandHome(p: string): string {
+  if (p === "~") return os.homedir();
+  if (p.startsWith("~/") || p.startsWith("~\\")) return path.join(os.homedir(), p.slice(2));
+  return p;
+}
+
+export function parseArgs(argv: string[]): Args {
+  let command: "list" | "export" = "export";
+  const rest = [...argv];
+  if (rest[0] === "list" || rest[0] === "export") {
+    command = rest.shift() as "list" | "export";
+  }
+  const args: Args = { command };
+  for (let i = 0; i < rest.length; i++) {
+    let arg = rest[i];
+    let inlineValue: string | undefined;
+    if (arg.startsWith("-")) {
+      const eq = arg.indexOf("=");
+      if (eq !== -1) {
+        inlineValue = arg.slice(eq + 1);
+        arg = arg.slice(0, eq);
+      }
+    }
+    const next = () => {
+      if (inlineValue !== undefined) return inlineValue;
+      const value = rest[++i];
+      if (value === undefined) throw new Error(`Missing value for ${arg}`);
+      return value;
+    };
+    switch (arg) {
+      case "--notebook":
+      case "-n":
+        args.notebook = next();
+        break;
+      case "--out":
+      case "-o":
+        args.out = expandHome(next());
+        break;
+      case "--client-id":
+        args.clientId = next();
+        break;
+      case "--all":
+        args.all = true;
+        break;
+      case "--dry-run":
+        args.dryRun = true;
+        break;
+      case "--on-conflict":
+        args.onConflict = next();
+        break;
+      case "--sections":
+        args.sections = next();
+        break;
+      case "--frontmatter":
+        args.frontmatter = true;
+        break;
+      case "--no-frontmatter":
+        args.frontmatter = false;
+        break;
+      case "--link-style":
+        args.linkStyle = next();
+        break;
+      case "--highlight-style":
+        args.highlightStyle = next();
+        break;
+      case "--config":
+        args.config = expandHome(next());
+        break;
+      case "-h":
+      case "--help":
+        args.help = true;
+        break;
+      default:
+        throw new Error(`Unknown argument: ${arg}`);
+    }
+  }
+  return args;
+}

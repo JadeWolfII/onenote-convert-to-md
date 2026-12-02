@@ -55,7 +55,8 @@ in `knowledge/reference/graph-html-limitations.md` and
 Prerequisites: Node.js 22.18+, a Microsoft Entra app registration with the
 `Notes.Read` permission (step-by-step guide in `docs/setup_entra_app.md`).
 
-Run (no build step needed — Node runs the TypeScript directly):
+Run (no build step needed — Node runs the TypeScript directly; the `--` after
+`npm start` is required so npm forwards the arguments to the CLI):
 
 - `npm start -- list` — list your OneNote notebooks
 - `npm start -- export --notebook <name|id> --out ./export` — export one notebook
@@ -65,6 +66,8 @@ Run (no build step needed — Node runs the TypeScript directly):
 Set the app registration's client id via `--client-id` or the
 `ONENOTE_CLIENT_ID` environment variable. The first run opens a device-code
 sign-in; the token is cached in `~/.onenote-convert-to-md/token.json`.
+Full usage guide (commands, settings file, all options, output structure):
+[docs/usage.md](docs/usage.md).
 
 ## Configuration file
 
@@ -89,3 +92,9 @@ file; built-in defaults apply last. Full reference: [docs/settings.md](docs/sett
 | `dryRun` | boolean | `false` | report what would be exported, write nothing |
 
 Unknown keys or wrong-typed values are reported as warnings and ignored.
+
+Every export also writes `.onenote-export.json` into the notebook's output
+folder (sha1 per output file); re-runs report
+`N added, N changed, N unchanged, N removed` against it. Use
+`--dry-run` / `"dryRun": true` for a manifest + diff without writing
+anything. Details: [docs/usage.md](docs/usage.md), [docs/settings.md](docs/settings.md).

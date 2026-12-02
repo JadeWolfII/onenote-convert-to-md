@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { exportNotebook } from "../src/export.ts";
+import { exportNotebook, exportNotebooks } from "../src/export.ts";
 import type { OneNoteApi } from "../src/graph/client.ts";
 import type { Notebook, PageMeta, Section, SectionGroup } from "../src/model.ts";
 
@@ -82,6 +82,7 @@ test("exportNotebook builds the expected tree with _images/_attachments per sect
   const tree = await fs.readdir(nbDir, { recursive: true });
   const files = tree.map(String).sort();
   assert.deepEqual(files, [
+    ".onenote-export.json", // history file with sha1 per output file
     "Projects",
     "Projects-2",
     "Projects-2/Untitled.md",
@@ -258,6 +259,7 @@ test("sections option filters sections by id or name, incl. inside groups", asyn
 
   const tree = (await fs.readdir(path.join(outDir, "Work Notes"), { recursive: true })).map(String).sort();
   assert.deepEqual(tree, [
+    ".onenote-export.json",
     "Archive",
     "Archive/Legacy",
     "Archive/Legacy/Legacy page.md",
@@ -448,14 +450,14 @@ test("re-export keeps existing YAML properties (importYamlProperties default); m
     '---\ntitle: "Renamed by user"\nstatus: done\n---\n\n# Target page\n\ntarget body\n',
     "utf8",
   );
-  await exportNotebook(makeLinkApi(), opts); // re-export
+  await exportNotebook(makeLinkApi(), { ...opts, onConflict: "overwrite" }); // re-export
   const md = await fs.readFile(file, "utf8");
   assert.ok(md.includes('title: "Target page"'), md); // managed key recomputed
   assert.ok(md.includes("status: done"), md); // user property preserved
   assert.ok(!md.includes("Renamed by user"), md);
 
   // opt out: existing properties are dropped
-  await exportNotebook(makeLinkApi(), { ...opts, importYamlProperties: false });
+  await exportNotebook(makeLinkApi(), { ...opts, importYamlProperties: false, onConflict: "overwrite" });
   const md2 = await fs.readFile(file, "utf8");
   assert.ok(!md2.includes("status: done"), md2);
 });
@@ -474,4 +476,189 @@ test("noteNameAsTitle: false keeps the body without an added H1", async (t) => {
   });
   const tgt = await fs.readFile(path.join(outDir, "Links", "Beta", "Target page.md"), "utf8");
   assert.equal(tgt, "target body\n");
+});
+
+// --- step 3: onConflict / dryRun / history ---------------------------------
+
+test("onConflict \"skip\" (default) keeps existing files and reports them skipped", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+  const api = makeApi();
+  await exportNotebook(api, { notebook: "Work Notes", outDir });
+  const file = path.join(outDir, "Work Notes", "Projects-2", "Untitled.md");
+  const before = await fs.readFile(file, "utf8");
+
+  api.getPageHtml = async (id: string) => (id === "p-4" ? "<p>changed</p>" : "<p>untitled page</p><img src=\"" + R1 + "\" alt=\"chart\"/>");
+  const r = await exportNotebook(api, { notebook: "Work Notes", outDir }); // default = skip
+  assert.equal(r.skipped, 7); // every page file already exists
+  assert.equal(r.pages, 0);
+  assert.equal(await fs.readFile(file, "utf8"), before); // untouched
+  assert.ok(r.diff);
+  assert.deepEqual(r.diff.added, []);
+  assert.deepEqual(r.diff.changed, []);
+  assert.equal(r.diff.unchanged, 13); // 7 pages + 3 images + 3 attachments
+});
+
+test("onConflict \"overwrite\" rewrites existing files; diff reports the change", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+  const api = makeApi();
+  await exportNotebook(api, { notebook: "Work Notes", outDir });
+  const file = path.join(outDir, "Work Notes", "Projects-2", "Untitled.md");
+
+  const origGet = api.getPageHtml;
+  api.getPageHtml = async (id: string) => (id === "p-4" ? "<p>changed</p>" : await origGet(id));
+  const r = await exportNotebook(api, { notebook: "Work Notes", outDir, onConflict: "overwrite" });
+  assert.equal(r.skipped, 0);
+  assert.ok((await fs.readFile(file, "utf8")).includes("changed"));
+  assert.ok(r.diff);
+  assert.deepEqual(r.diff.changed, ["Projects-2/Untitled.md"]); // only the modified page
+  assert.deepEqual(r.diff.added, []);
+  assert.equal(r.diff.unchanged, 12); // 6 other pages + 3 images + 3 attachments
+});
+
+test("onConflict \"rename\" writes <name>-2.md next to the existing file", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+  const api = makeApi();
+  await exportNotebook(api, { notebook: "Work Notes", outDir });
+  const dir = path.join(outDir, "Work Notes", "Projects-2");
+  const before = await fs.readFile(path.join(dir, "Untitled.md"), "utf8");
+
+  const r = await exportNotebook(api, { notebook: "Work Notes", outDir, onConflict: "rename" });
+  assert.equal(r.skipped, 0);
+  assert.equal(await fs.readFile(path.join(dir, "Untitled.md"), "utf8"), before); // original intact
+  const renamed = await fs.readFile(path.join(dir, "Untitled-2.md"), "utf8");
+  assert.ok(renamed.includes("untitled page"), renamed);
+  assert.ok(r.diff && r.diff.added.includes("Projects-2/Untitled-2.md"));
+});
+
+test("dryRun returns a manifest and writes nothing", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+  const r = await exportNotebook(makeApi(), { notebook: "Work Notes", outDir, dryRun: true });
+  assert.equal(r.pages, 7);
+  assert.equal(r.images, 3);
+  assert.equal(r.attachments, 3);
+  assert.equal(r.manifest?.length, 13);
+  assert.ok(r.manifest!.some((m) => m.kind === "page" && m.file === "Projects/Meeting notes.md"));
+  assert.ok(r.manifest!.some((m) => m.kind === "image" && m.file.includes("_images/")));
+  assert.ok(r.manifest!.some((m) => m.kind === "attachment" && m.file.includes("_attachments/")));
+  assert.deepEqual(await fs.readdir(outDir), []); // nothing written, not even the notebook dir
+  assert.equal(r.diff, undefined); // no history yet
+});
+
+test("dryRun after a real export diffs against the history file", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+  const api = makeApi();
+  await exportNotebook(api, { notebook: "Work Notes", outDir });
+  const r = await exportNotebook(api, { notebook: "Work Notes", outDir, dryRun: true });
+  assert.ok(r.diff);
+  assert.deepEqual(r.diff.added, []);
+  assert.deepEqual(r.diff.changed, []);
+  assert.equal(r.diff.unchanged, 13);
+  assert.deepEqual(await fs.readdir(path.join(outDir, "Work Notes")).then((f) => f.filter((x) => x !== ".onenote-export.json" && x !== "Projects" && x !== "Projects-2")), []);
+});
+
+test("history file .onenote-export.json holds notebook id and sha1 per output file", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+  await exportNotebook(makeApi(), { notebook: "Work Notes", outDir });
+  const history = JSON.parse(
+    await fs.readFile(path.join(outDir, "Work Notes", ".onenote-export.json"), "utf8"),
+  ) as { notebookId: string; notebook: string; exportedAt: string; files: Record<string, string> };
+  assert.equal(history.notebookId, "nb-1");
+  assert.equal(history.notebook, "Work Notes");
+  assert.ok(history.exportedAt);
+  assert.equal(Object.keys(history.files).length, 13);
+  assert.ok(Object.values(history.files).every((sha) => /^[0-9a-f]{40}$/.test(sha)));
+  assert.ok("Projects/Meeting notes.md" in history.files);
+});
+
+// --- step 4: batch export ---------------------------------------------------
+
+function makeBatchApi(): OneNoteApi {
+  const base = makeApi();
+  return {
+    ...base,
+    listNotebooks: async () => [
+      { id: "nb-1", displayName: "Work Notes" },
+      { id: "nb-2", displayName: "Private" },
+    ],
+    listSections: async (nbId: string) =>
+      nbId === "nb-2" ? [{ id: "s-p", displayName: "Private section" }] : await base.listSections(nbId),
+    listPages: async (sid: string) =>
+      sid === "s-p" ? [{ id: "p-priv", title: "Secret" }] : await base.listPages(sid),
+    getPageHtml: async (pid: string) =>
+      pid === "p-priv" ? "<p>private</p>" : await base.getPageHtml(pid),
+  };
+}
+
+test("exportNotebooks exports several notebooks sequentially with combined progress", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+  const progress: string[] = [];
+  const batch = await exportNotebooks(makeBatchApi(), {
+    notebooks: ["Work Notes", "private"], // by name, case-insensitive
+    outDir,
+    onProgress: (p) => progress.push(`${p.phase}:${p.notebook}:${p.notebookIndex}/${p.notebooksTotal}`),
+  });
+  assert.equal(batch.results.length, 2);
+  assert.equal(batch.totalPages, 8); // 7 + 1
+  assert.deepEqual(progress, [
+    "start:Work Notes:1/2",
+    "done:Work Notes:1/2",
+    "start:Private:2/2",
+    "done:Private:2/2",
+  ]);
+  assert.ok(await fs.readFile(path.join(outDir, "Private", "Private section", "Secret.md"), "utf8"));
+  assert.ok(await fs.readFile(path.join(outDir, "Work Notes", ".onenote-export.json"), "utf8"));
+});
+
+test("exportNotebooks stops between notebooks when the signal aborts", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+  const controller = new AbortController();
+  await assert.rejects(
+    exportNotebooks(makeBatchApi(), {
+      notebooks: ["Work Notes", "Private"],
+      outDir,
+      signal: controller.signal,
+      onProgress: (p) => {
+        if (p.phase === "done") controller.abort();
+      },
+    }),
+    /Export aborted/,
+  );
+  // first notebook was written, the second never started
+  assert.ok(await fs.stat(path.join(outDir, "Work Notes", ".onenote-export.json")));
+  await assert.rejects(fs.stat(path.join(outDir, "Private")));
+});
+
+test("exportNotebooks rejects an unknown notebook and lists available ones", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+  await assert.rejects(
+    exportNotebooks(makeBatchApi(), { notebooks: ["nope"], outDir }),
+    /Notebook not found: nope\. Available notebooks: Work Notes, Private/,
+  );
 });

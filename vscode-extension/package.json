@@ -34,7 +34,8 @@
     "commands": [
       {
         "command": "onenote.signIn",
-        "title": "OneNote: Sign in"
+        "title": "OneNote: Sign in",
+        "icon": "$(key)"
       },
       {
         "command": "onenote.refresh",
@@ -43,15 +44,68 @@
       },
       {
         "command": "onenote.exportSelected",
-        "title": "OneNote: Export selected sections…"
+        "title": "OneNote: Export selected…",
+        "icon": "$(export)"
+      },
+      {
+        "command": "onenote.dryRunSelected",
+        "title": "OneNote: Dry run selected…",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "onenote.filterPages",
+        "title": "OneNote: Filter pages…",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "onenote.exportItem",
+        "title": "OneNote: Export this…",
+        "icon": "$(export)"
+      },
+      {
+        "command": "onenote.dryRunItem",
+        "title": "OneNote: Dry run this…",
+        "icon": "$(eye)"
       }
     ],
     "menus": {
       "view/title": [
         {
+          "command": "onenote.exportSelected",
+          "when": "view == onenote.notebooks",
+          "group": "navigation"
+        },
+        {
+          "command": "onenote.dryRunSelected",
+          "when": "view == onenote.notebooks",
+          "group": "navigation"
+        },
+        {
+          "command": "onenote.filterPages",
+          "when": "view == onenote.notebooks",
+          "group": "navigation"
+        },
+        {
+          "command": "onenote.signIn",
+          "when": "view == onenote.notebooks",
+          "group": "navigation"
+        },
+        {
           "command": "onenote.refresh",
           "when": "view == onenote.notebooks",
           "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "onenote.exportItem",
+          "when": "view == onenote.notebooks && viewItem =~ /^(notebook|section)$/",
+          "group": "inline"
+        },
+        {
+          "command": "onenote.dryRunItem",
+          "when": "view == onenote.notebooks && viewItem =~ /^(notebook|section)$/",
+          "group": "inline"
         }
       ]
     },
@@ -62,6 +116,34 @@
           "type": "string",
           "default": "",
           "description": "Entra app registration client id (falls back to the ONENOTE_CLIENT_ID environment variable). See docs/setup_entra_app.md."
+        },
+        "onenoteConvert.linkStyle": {
+          "type": "string",
+          "enum": ["relative", "wikilinks"],
+          "default": "relative",
+          "description": "How internal OneNote page links are exported: relative .md links (default) or Obsidian [[wikilinks]]."
+        },
+        "onenoteConvert.highlightStyle": {
+          "type": "string",
+          "enum": ["mark", "color"],
+          "default": "mark",
+          "description": "How OneNote highlights are rendered: ==text== (default) or <mark> keeping the highlight color."
+        },
+        "onenoteConvert.frontmatter": {
+          "type": "boolean",
+          "default": true,
+          "description": "Write a YAML frontmatter block (title, created, modified, tags) at the top of every exported page."
+        },
+        "onenoteConvert.onConflict": {
+          "type": "string",
+          "enum": ["", "skip", "overwrite", "rename"],
+          "default": "",
+          "description": "What to do when an output file already exists: skip (keep it), overwrite, or rename (write <name>-2.md). Empty = ask before every export."
+        },
+        "onenoteConvert.defaultOutDir": {
+          "type": "string",
+          "default": "",
+          "description": "Default output folder for the export dialog (empty = ask every time). A leading ~ is expanded."
         }
       }
     }

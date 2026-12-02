@@ -4,6 +4,8 @@ Human-facing documentation for onenote-convert-to-md. AI-facing material (skills
 prompts, plans, reference, architecture, journal) lives in `../knowledge/`,
 not here.
 
+- [usage.md](usage.md) — usage guide: quick start, commands, the settings
+  file (`.onenote-convert-md.json`) with all options, output structure
 - [setup_entra_app.md](setup_entra_app.md) — create the Microsoft Entra app
   registration (client id, device-code flow, `Notes.Read` permission)
 - [settings.md](settings.md) — the settings file (`.onenote-convert-md.json`),

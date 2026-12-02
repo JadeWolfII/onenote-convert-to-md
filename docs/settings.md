@@ -50,10 +50,18 @@ CLI flag  >  settings file  >  environment variable  >  built-in default
 | `--out, -o <dir>` | `outDir` | output directory (default `./onenote-export`) |
 | `--client-id <id>` | `clientId` | Entra app registration client id |
 | `--all` | `all` | export **all** notebooks (batch) into `<out>/<notebook>/` |
-| `--config <path>` | — | settings file location |
+| `--dry-run` | `dryRun` | manifest + diff report, write nothing |
+| `--on-conflict <policy>` | `onConflict` | `skip` \| `overwrite` \| `rename` for existing files |
+| `--sections <a,b,c>` | `sections` | comma-separated section names/ids to export (default: all) |
+| `--frontmatter` / `--no-frontmatter` | `frontmatter` | YAML frontmatter per page (default: on) |
+| `--link-style <style>` | `linkStyle` | `relative` \| `wikilinks` |
+| `--highlight-style <style>` | `highlightStyle` | `mark` \| `color` |
+| `--config <path>` | — | settings file location (a leading `~` is expanded by the CLI) |
 | `-h, --help` | — | usage summary |
 
-Commands: `list` (print notebooks), `export` (default when omitted).
+Commands: `list` (print notebooks), `export` (default when omitted). All flags
+accept both `--flag value` and `--flag=value`; via npm always put `--` after
+`npm start` so the arguments reach the CLI (`npm start -- export …`).
 
 ## Settings reference
 
@@ -69,8 +77,8 @@ Commands: `list` (print notebooks), `export` (default when omitted).
 | `noteNameAsTitle` | boolean | `true` | use the note name as the page's `#` title |
 | `linkStyle` | `"relative"` \| `"wikilinks"` | `"relative"` | how internal `onenote:` page links are rewritten |
 | `highlightStyle` | `"mark"` \| `"color"` | `"mark"` | how OneNote highlights are rendered |
-| `onConflict` | `"skip"` \| `"overwrite"` \| `"rename"` | `"skip"` | what to do when an output file already exists *(key is validated; core enforcement is planned — see roadmap plan #2 step 3)* |
-| `dryRun` | boolean | `false` | report what would be exported without writing *(same status as `onConflict`)* |
+| `onConflict` | `"skip"` \| `"overwrite"` \| `"rename"` | `"skip"` | what to do when an output file already exists |
+| `dryRun` | boolean | `false` | report what would be exported (manifest + diff), write nothing |
 
 ### `frontmatter` (default `true`)
 
@@ -146,6 +154,34 @@ sections.
 `true` (or `--all`) exports every notebook the signed-in account can read,
 sequentially, each into `<outDir>/<notebook name>/`, with a per-notebook
 progress header and one combined summary at the end.
+
+### `onConflict` (default `"skip"`)
+
+What happens when an output file already exists on disk (re-export):
+
+- `"skip"` — keep the existing file untouched, report it as
+  `skipped (exists)` (CLI flag `--on-conflict skip`)
+- `"overwrite"` — rewrite it (with `importYamlProperties`, YAML properties
+  you added by hand are still preserved)
+- `"rename"` — write next to it as `<name>-2<ext>`, `<name>-3<ext>`, … and
+  point internal links at the new file
+
+Applies to page `.md` files as well as `_images/` / `_attachments/` files.
+
+### `dryRun` (default `false`)
+
+`true` (or `--dry-run`) writes **nothing** — not even the output directory.
+Instead the CLI prints the manifest (every page, image and attachment that
+would be exported, with its target path) and, when a previous export history
+exists, the diff against it. Page HTML is still fetched (read-only) so the
+manifest is accurate; resources are not downloaded.
+
+### Export history (`.onenote-export.json`)
+
+Every non-dry-run export writes `.onenote-export.json` into the notebook's
+output directory: notebook id/name, timestamp, and a sha1 per output file.
+The next export (or dry run) diffs against it and reports
+`N added, N changed, N unchanged, N removed` — so re-runs are auditable.
 
 ## Examples
 

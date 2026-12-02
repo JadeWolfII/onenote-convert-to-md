@@ -86,21 +86,38 @@ checkboxes and commands; the CLI gets matching flags.
    - Validated against the 7 saved real page HTMLs: only the intended color
      spans changed (5/7 byte-identical); 71 tests pass.
    - Tests: HTML fixtures per mapping.
-3. **Core: export options + history**
-   - `exportNotebook` options object: `frontmatter?: boolean`,
-     `linkStyle?: "relative" | "wikilinks"`, `onConflict?: "skip" |
-     "overwrite" | "rename"` (default `skip` + report), `sections?: string[]`
-     (from plan #2), `dryRun?: boolean`, `signal?: AbortSignal`.
-   - `dryRun` returns a manifest (sections, pages, attachments with sizes)
-     without writing anything.
-   - History: write `.onenote-export.json` into the notebook output dir
-     (notebook id, timestamp, per-file sha1 via `node:crypto`); on re-export,
-     diff against it and report added/changed/unchanged.
-   - Tests: conflict policies, dry-run writes nothing, manifest diff.
-4. **Core: batch export** — `exportNotebooks(api, { notebooks: string[],
-   outDir, ...options })` looping `exportNotebook` per notebook into
-   `<out>/<notebook>/`, sequential, with combined progress callback and
-   cancellation.
+3. **Core: export options + history** — **done 2026-12-02**:
+   - `ExportOptions` gained `onConflict?: "skip" | "overwrite" | "rename"`
+     (default `"skip"` + `skipped` count/report) and `dryRun?: boolean`.
+     Conflict resolution for page files happens in the **plan pass**, so
+     internal links point at renamed (`<name>-2.md`) targets; images and
+     attachments are resolved in the write pass (skip = reference the
+     existing file without rewriting).
+   - `dryRun` writes nothing (not even the notebook dir) and returns a
+     `manifest` (page/image/attachment entries with target paths — page HTML
+     is still fetched read-only; resources are not downloaded), plus the
+     diff vs. history when one exists.
+   - History: every non-dry-run export writes `.onenote-export.json` into the
+     notebook dir (notebook id/name, timestamp, per-file sha1 via
+     `node:crypto` over the on-disk tree, so files kept via "skip" stay in
+     it); the next run/dry-run diffs against it and reports
+     added/changed/unchanged/removed (`ExportResult.diff`, logged + printed
+     by the CLI). Dry-run resource names guess the extension, so diff
+     matching falls back to path-without-extension.
+   - CLI: `--dry-run`, `--on-conflict <policy>` (validated), both also as
+     settings-file keys wired into the export; `docs/settings.md` +
+     `docs/usage.md` updated (pending notes removed, history documented).
+   - Tests: skip/overwrite/rename policies, dry-run writes nothing + manifest
+     contents, dry-run diff vs history, history file shape — 100 tests pass.
+4. **Core: batch export** — **done 2026-12-02**: `exportNotebooks(api, {
+   notebooks: string[], outDir, ...options })` in `src/export.ts` — resolves
+   names/ids against `listNotebooks` (unknown name errors with the available
+   list), loops `exportNotebook` sequentially into `<out>/<notebook>/`,
+   reports per-notebook `onProgress` (start/done with index/total) and
+   aggregates totals in `BatchResult`; `signal` aborts between notebooks
+   ("Export aborted"). The CLI `--all` path now uses it. Tests: sequential
+   two-notebook run + progress order, abort between notebooks, unknown
+   notebook — 104 tests pass.
 5. **CLI flags / settings file** — a JSON settings file
    (`.onenote-convert-md.json` in the cwd, or `--config <path>`; example at
    `onenote-convert-md.example.json`) is **done 2026-12-01** (`src/config.ts`;
@@ -113,20 +130,37 @@ checkboxes and commands; the CLI gets matching flags.
    `<mark style="background-color:…">` keeping the highlight color),
    `onConflict`, `dryRun`. Remaining CLI flags: `--sections`,
    `--frontmatter/--no-frontmatter`, `--link-style`, `--on-conflict`,
-   `--dry-run` — thin mappings onto the core options.
-6. **Extension UI**
-   - Settings: `onenoteConvert.clientId` (exists), `linkStyle`,
-     `frontmatter`, `onConflict`, `defaultOutDir`.
-   - Tree: checkboxes on notebooks too (tri-state) for batch selection;
-     "Export selected notebooks/sections…" command; page filter input
-     ("Filter pages…" command filters tree items by title client-side).
-   - "Dry run…" command shows the manifest in a read-only document.
-   - Conflict policy: per-run QuickPick if not set in settings.
-   - After export, the history diff (added/changed/unchanged) goes to the
-     output channel; long batch runs use `withProgress` + cancellation.
+   `--dry-run` — thin mappings onto the core options — **all done 2026-12-02**
+   (`--highlight-style` added too, so every export option has a flag);
+   CLI > settings file precedence with enum validation for `--on-conflict`,
+   `--link-style`, `--highlight-style`; `--sections` takes a comma-separated
+   list. `docs/settings.md` / `docs/usage.md` flag tables updated.
+6. **Extension UI** — **done 2026-12-02**:
+   - Settings (package.json `contributes.configuration`): `clientId`
+     (existed), `linkStyle`, `highlightStyle`, `frontmatter`, `onConflict`
+     (empty = ask per run), `defaultOutDir` (prefills the folder picker).
+   - Tree: notebooks got checkboxes too (whole-notebook selection, persisted
+     in workspaceState); command renamed "OneNote: Export selected…" and
+     exports all selected notebooks/sections; "OneNote: Filter pages…"
+     filters tree pages by title client-side.
+   - "OneNote: Dry run selected…" writes nothing and opens a read-only
+     document (`onenote-dryrun:` content provider) with the manifest +
+     diff vs. history.
+   - Conflict policy: per-run QuickPick when `onConflict` is unset.
+   - History diff (added/changed/unchanged/removed) is logged to the
+     "OneNote Export" output channel after each notebook; exports run under
+     `withProgress` with cancellation → `AbortSignal`.
+   - Export options (frontmatter/linkStyle/highlightStyle/onConflict/dryRun)
+     are read from settings and passed to the core.
+   - Verified: esbuild bundle + extension `tsc` + root `tsc` clean, package
+     manifest valid JSON, core suite 104/104. `docs/vscode_extension.md`
+     updated (settings table, commands, dry-run, history).
 7. **Docs** — `docs/settings.md` **done 2026-12-01** (settings file, all keys
    with defaults, CLI flags, precedence, validation, examples; linked from
-   README and `docs/README.md`). Remaining: extend `docs/vscode_extension.md`
+   README and `docs/README.md`). `docs/usage.md` **done 2026-12-02** (usage
+   guide: quick start, commands/CLI flags, the settings file with all options,
+   output structure, examples; linked from README and `docs/README.md`).
+   Remaining: extend `docs/vscode_extension.md`
    and README with the history file format once step 3 lands.
 8. **Validate** — F5 walkthrough on a real notebook with section groups,
    subpages, tags and cross-page links; CLI `--dry-run` and re-export diff.

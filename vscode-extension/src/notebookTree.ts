@@ -5,13 +5,19 @@ import * as vscode from "vscode";
 import type { Notebook, PageMeta, Section, SectionGroup } from "../../src/model.ts";
 import type { OneNoteApi } from "../../src/graph/client.ts";
 
-type Item = NotebookItem | GroupItem | SectionItem | PageItem;
+export type Item = NotebookItem | GroupItem | SectionItem | PageItem;
 
-class NotebookItem extends vscode.TreeItem {
-  constructor(public nb: Notebook) {
+export class NotebookItem extends vscode.TreeItem {
+  constructor(
+    public nb: Notebook,
+    checked: boolean,
+  ) {
     super(nb.displayName, vscode.TreeItemCollapsibleState.Collapsed);
     this.id = `nb:${nb.id}`;
     this.contextValue = "notebook";
+    this.checkboxState = checked
+      ? vscode.TreeItemCheckboxState.Checked
+      : vscode.TreeItemCheckboxState.Unchecked;
   }
 }
 
@@ -27,7 +33,7 @@ class GroupItem extends vscode.TreeItem {
   }
 }
 
-class SectionItem extends vscode.TreeItem {
+export class SectionItem extends vscode.TreeItem {
   constructor(
     public section: Section,
     public notebookId: string,
@@ -58,6 +64,10 @@ export class NotebookTreeProvider implements vscode.TreeDataProvider<Item> {
 
   /** section id → checked */
   readonly checked = new Set<string>();
+  /** notebook id → checked (whole notebook selected) */
+  readonly checkedNotebooks = new Set<string>();
+  /** Case-insensitive substring filter for page titles ("" = show all). */
+  private pageFilter = "";
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -65,6 +75,8 @@ export class NotebookTreeProvider implements vscode.TreeDataProvider<Item> {
   ) {
     const saved = context.workspaceState.get<string[]>("onenote.checkedSections");
     if (saved) for (const id of saved) this.checked.add(id);
+    const savedNb = context.workspaceState.get<string[]>("onenote.checkedNotebooks");
+    if (savedNb) for (const id of savedNb) this.checkedNotebooks.add(id);
   }
 
   refresh(): void {
@@ -73,27 +85,57 @@ export class NotebookTreeProvider implements vscode.TreeDataProvider<Item> {
 
   private persist(): void {
     void this.context.workspaceState.update("onenote.checkedSections", [...this.checked]);
+    void this.context.workspaceState.update("onenote.checkedNotebooks", [...this.checkedNotebooks]);
   }
 
   /** Called by the tree view when a checkbox toggles. */
   setChecked(item: Item, state: vscode.TreeItemCheckboxState): void {
+    const on = state === vscode.TreeItemCheckboxState.Checked;
     if (item instanceof SectionItem) {
-      if (state === vscode.TreeItemCheckboxState.Checked) this.checked.add(item.section.id);
+      if (on) this.checked.add(item.section.id);
       else this.checked.delete(item.section.id);
-      this.persist();
-      this.refresh();
+    } else if (item instanceof NotebookItem) {
+      if (on) this.checkedNotebooks.add(item.nb.id);
+      else this.checkedNotebooks.delete(item.nb.id);
+    } else {
+      return;
     }
+    this.persist();
+    this.refresh();
   }
 
-  /** Checked section ids grouped by notebook id. */
-  selectedByNotebook(): Map<string, string[]> {
-    const map = new Map<string, string[]>();
-    // Map section id → notebook by walking the tree data source; the export
-    // command re-resolves names via the API anyway, so ids suffice here.
+  setPageFilter(filter: string): void {
+    this.pageFilter = filter.trim().toLowerCase();
+    this.refresh();
+  }
+
+  getPageFilter(): string {
+    return this.pageFilter;
+  }
+
+  /**
+   * Selection for a single tree item (context-menu actions): a notebook item
+   * means the whole notebook, a section item just that section.
+   */
+  selectionForItem(item: Item): Map<string, string[] | undefined> | null {
+    if (item instanceof NotebookItem) return new Map([[item.nb.id, undefined]]);
+    if (item instanceof SectionItem) {
+      const nb = this.sectionNotebook.get(item.section.id);
+      return nb ? new Map([[nb, [item.section.id]]]) : null;
+    }
+    return null;
+  }
+
+  /**
+   * Current selection grouped by notebook id. Value `undefined` = the whole
+   * notebook (notebook checkbox); otherwise the checked section ids.
+   */
+  selectedByNotebook(): Map<string, string[] | undefined> {
+    const map = new Map<string, string[] | undefined>();
+    for (const nbId of this.checkedNotebooks) map.set(nbId, undefined);
     for (const id of this.checked) {
-      // notebook association is tracked when the tree is built (see below)
       const nb = this.sectionNotebook.get(id);
-      if (!nb) continue;
+      if (!nb || this.checkedNotebooks.has(nb)) continue;
       const list = map.get(nb) ?? [];
       list.push(id);
       map.set(nb, list);
@@ -111,7 +153,7 @@ export class NotebookTreeProvider implements vscode.TreeDataProvider<Item> {
     const api = this.getApi();
     if (!element) {
       const notebooks = await api.listNotebooks();
-      return notebooks.map((nb) => new NotebookItem(nb));
+      return notebooks.map((nb) => new NotebookItem(nb, this.checkedNotebooks.has(nb.id)));
     }
     if (element instanceof NotebookItem) {
       const out: Item[] = [];
@@ -137,7 +179,10 @@ export class NotebookTreeProvider implements vscode.TreeDataProvider<Item> {
     }
     if (element instanceof SectionItem) {
       const pages = await api.listPages(element.section.id);
-      return pages.map((p) => new PageItem(p));
+      const filtered = this.pageFilter
+        ? pages.filter((p) => (p.title || "Untitled").toLowerCase().includes(this.pageFilter))
+        : pages;
+      return filtered.map((p) => new PageItem(p));
     }
     return [];
   }

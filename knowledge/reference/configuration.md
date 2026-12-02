@@ -33,7 +33,36 @@ copyable template: `onenote-convert-md.example.json` (repo root).
 ## CLI flags
 
 `list` | `export` (default) · `--notebook/-n` · `--out/-o` · `--client-id` ·
-`--all` · `--config` · `-h/--help` (prints key list).
+`--all` · `--config` · `-h/--help` (prints key list). Both `--flag value` and
+`--flag=value` forms work (`src/args.ts`); `~` is expanded for `--out` and
+`--config`. Via npm, always `npm start -- <args>` — without `--` npm drops
+the args and the config file is never read (classic "clientId not used"
+symptom).
+
+## Wiring audit (2026-12-02, verified in code + tests)
+
+File → `src/cli.ts` merge → core → test coverage:
+
+| Key | Wired end-to-end | Where used |
+|---|---|---|
+| `notebook` | ✔ | `cli.ts` → `exportNotebook` (match by id/name) |
+| `outDir` | ✔ | `cli.ts` → `ExportOptions.outDir` → `export.ts` |
+| `clientId` | ✔ | `cli.ts` (`--client-id` > file > `ONENOTE_CLIENT_ID`) → `graph/auth.ts`; proven live: a fake id in the file reaches the device-code request |
+| `all` | ✔ | `cli.ts` batch loop |
+| `sections` | ✔ | `export.ts` `isSelected` (root + groups) · `export.test.ts` |
+| `frontmatter` | ✔ | `export.ts` gate · `export.test.ts`/`frontmatter.test.ts` |
+| `importYamlProperties` | ✔ | `export.ts` re-export import · `export.test.ts` |
+| `noteNameAsTitle` | ✔ | `export.ts` H1 · `export.test.ts` |
+| `linkStyle` | ✔ | `export.ts` `resolvePageLink` · `export.test.ts` |
+| `highlightStyle` | ✔ | `export.ts` → `htmlToMd` · `export.test.ts`/`html-to-md.test.ts` |
+| `onConflict` | ✔ (since 2026-12-02, plan #2 step 3) | `ExportOptions.onConflict` — resolved in the plan pass (links follow renames); CLI `--on-conflict` |
+| `dryRun` | ✔ (since 2026-12-02) | `ExportOptions.dryRun` — manifest + diff, writes nothing; CLI `--dry-run` |
+
+Also since 2026-12-02: `.onenote-export.json` history (sha1 per output file)
+in each notebook dir + added/changed/unchanged/removed diff on re-export.
+
+The VS Code extension does **not** read `.onenote-convert-md.json` — it uses
+its own `onenoteConvert.*` settings (per plan #1).
 
 ## Env / paths
 

@@ -2,8 +2,9 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "type": "npm",
-      "script": "compile",
+      "label": "npm: compile",
+      "type": "shell",
+      "command": "if command -v npm >/dev/null 2>&1; then npm run compile; elif [ -x /run/host/usr/bin/node ]; then LD_LIBRARY_PATH=/run/host/lib64:/run/host/usr/lib/x86_64-linux-gnu:/run/host/usr/lib /run/host/usr/bin/node esbuild.js; else echo 'no npm/node found: run this from a host terminal (npm run compile), or grant the Flatpak host access (flatpak override --user --filesystem=host org.vscodium.codium)'; exit 127; fi",
       "group": {
         "kind": "build",
         "isDefault": true
@@ -11,8 +12,9 @@
       "problemMatcher": []
     },
     {
-      "type": "npm",
-      "script": "watch",
+      "label": "npm: watch",
+      "type": "shell",
+      "command": "if command -v npm >/dev/null 2>&1; then npm run watch; elif [ -x /run/host/usr/bin/node ]; then LD_LIBRARY_PATH=/run/host/lib64:/run/host/usr/lib/x86_64-linux-gnu:/run/host/usr/lib /run/host/usr/bin/node esbuild.js --watch; else echo 'no npm/node found (see npm: compile task)'; exit 127; fi",
       "isBackground": true,
       "problemMatcher": "$esbuild-watch"
     }

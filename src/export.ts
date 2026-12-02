@@ -16,7 +16,9 @@
 // `_attachments` live next to the page's own .md file.
 
 import fs from "node:fs/promises";
+import { existsSync } from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import {
   encodeMdPath,
   extractAttachmentLinks,
@@ -68,6 +70,35 @@ export interface ExportOptions {
    * are recomputed and win) (default: true).
    */
   importYamlProperties?: boolean;
+  /**
+   * What to do when an output file already exists on disk: "skip" (default —
+   * keep the existing file and report it), "overwrite" (rewrite it), "rename"
+   * (write next to it as `<name>-2<ext>`, …).
+   */
+  onConflict?: "skip" | "overwrite" | "rename";
+  /**
+   * Report what would be exported (manifest + diff vs. the previous export
+   * history) without writing anything (default: false).
+   */
+  dryRun?: boolean;
+}
+
+/** Name of the per-notebook export-history file written into the notebook dir. */
+export const HISTORY_FILE = ".onenote-export.json";
+
+/** One planned output file in a dry-run manifest. */
+export interface ManifestEntry {
+  /** Path relative to the notebook dir, posix separators. */
+  file: string;
+  kind: "page" | "image" | "attachment";
+}
+
+/** Diff of this export against the previous history file. */
+export interface ExportDiff {
+  added: string[];
+  changed: string[];
+  unchanged: number;
+  removed: string[];
 }
 
 export interface ExportResult {
@@ -77,6 +108,88 @@ export interface ExportResult {
   attachments: number;
   /** Pages that failed to export (logged as warnings, skipped). */
   errors: number;
+  /** Pages skipped because the output file already exists (onConflict "skip"). */
+  skipped: number;
+  /** Dry-run only: the planned output files. */
+  manifest?: ManifestEntry[];
+  /** Diff against the previous `.onenote-export.json` (when one existed). */
+  diff?: ExportDiff;
+}
+
+interface HistoryFile {
+  notebookId: string;
+  notebook: string;
+  exportedAt: string;
+  /** Output path relative to the notebook dir (posix) → sha1 hex. */
+  files: Record<string, string>;
+}
+
+function sha1(data: Buffer | string): string {
+  return createHash("sha1").update(data).digest("hex");
+}
+
+async function sha1File(abs: string): Promise<string | null> {
+  try {
+    return sha1(await fs.readFile(abs));
+  } catch {
+    return null;
+  }
+}
+
+/** Hashes every file under `dir` (except the history file) into rel posix path → sha1. */
+async function hashTree(dir: string, base: string, out: Map<string, string>): Promise<void> {
+  let entries;
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const e of entries) {
+    const abs = path.join(dir, e.name);
+    if (e.isDirectory()) await hashTree(abs, base, out);
+    else if (e.name !== HISTORY_FILE) {
+      const sha = await sha1File(abs);
+      if (sha) out.set(path.relative(base, abs).split(path.sep).join("/"), sha);
+    }
+  }
+}
+
+/**
+ * Dry-run: sha of a planned file. Resource names guess the extension (no
+ * download), so fall back to matching a sibling file with the same stem.
+ */
+async function shaOfPlanned(notebookDir: string, rel: string): Promise<string | null> {
+  const abs = path.join(notebookDir, rel);
+  const direct = await sha1File(abs);
+  if (direct) return direct;
+  const stem = path.basename(abs, path.extname(abs));
+  try {
+    for (const f of await fs.readdir(path.dirname(abs))) {
+      if (path.basename(f, path.extname(f)) === stem) return sha1File(path.join(path.dirname(abs), f));
+    }
+  } catch {
+    // directory does not exist — nothing on disk
+  }
+  return null;
+}
+
+/**
+ * Conflict resolution for one output file: returns the path to write, or
+ * null to skip (policy "skip" and the file exists). "rename" picks the first
+ * free `<stem>-<n><ext>` variant.
+ */
+function resolveConflict(
+  absFile: string,
+  policy: "skip" | "overwrite" | "rename",
+): string | null {
+  if (policy === "overwrite") return absFile;
+  if (!existsSync(absFile)) return absFile;
+  if (policy === "skip") return null;
+  const ext = path.extname(absFile);
+  const stem = absFile.slice(0, -ext.length);
+  let n = 2;
+  while (existsSync(`${stem}-${n}${ext}`)) n++;
+  return `${stem}-${n}${ext}`;
 }
 
 function baseNameFromUrl(url: string): string {
@@ -94,6 +207,8 @@ interface PageNode {
   children: PageNode[];
   /** Computed in the plan pass. */
   out?: PageOut;
+  /** Set in the plan pass when onConflict "skip" found an existing file. */
+  skipWrite?: boolean;
 }
 
 /** A page's planned output location. */
@@ -147,7 +262,8 @@ export async function exportNotebook(
   }
 
   const notebookDir = path.join(opts.outDir, sanitizeFilename(notebook.displayName));
-  await fs.mkdir(notebookDir, { recursive: true });
+  const onConflict = opts.onConflict ?? "skip";
+  const dryRun = opts.dryRun ?? false;
 
   const dirStates = new Map<string, DirState>();
   const stateFor = (dir: string): DirState => {
@@ -170,6 +286,16 @@ export async function exportNotebook(
   let images = 0;
   let attachments = 0;
   let errors = 0;
+  let skipped = 0;
+
+  // Previous export history (for the diff report); read-only here.
+  const historyPath = path.join(notebookDir, HISTORY_FILE);
+  let prevHistory: HistoryFile | null = null;
+  try {
+    prevHistory = JSON.parse(await fs.readFile(historyPath, "utf8")) as HistoryFile;
+  } catch {
+    // no history yet (or unreadable) — everything counts as added
+  }
 
   // Sections and section groups, walked recursively — output folders mirror
   // the group nesting. A section reachable both via the notebook and a group
@@ -243,6 +369,16 @@ export async function exportNotebook(
         absFile,
         relToNb: path.relative(notebookDir, absFile).split(path.sep).join("/"),
       };
+      // Conflict policy for the page file is resolved now (plan pass) so
+      // that renamed targets are what internal links point to.
+      if (!dryRun) {
+        const target = resolveConflict(absFile, onConflict);
+        if (target === null) node.skipWrite = true;
+        else if (target !== absFile) {
+          node.out.absFile = target;
+          node.out.relToNb = path.relative(notebookDir, target).split(path.sep).join("/");
+        }
+      }
       registerPage(node);
       for (const child of node.children) assign(child, pageDir);
     };
@@ -301,12 +437,17 @@ export async function exportNotebook(
 
   const writePage = async (node: PageNode): Promise<void> => {
     const out = node.out!;
-    if (out.hasChildren) await fs.mkdir(out.pageDir, { recursive: true });
-    try {
-      await writePageContent(node, out);
-    } catch (err) {
-      errors++;
-      log(`warning: could not export page "${node.page.title}": ${(err as Error).message}`);
+    if (node.skipWrite) {
+      skipped++;
+      log(`skipped (exists): ${out.relToNb}`);
+    } else {
+      if (out.hasChildren) await fs.mkdir(out.pageDir, { recursive: true });
+      try {
+        await writePageContent(node, out);
+      } catch (err) {
+        errors++;
+        log(`warning: could not export page "${node.page.title}": ${(err as Error).message}`);
+      }
     }
     for (const child of node.children) await writePage(child);
   };
@@ -331,9 +472,18 @@ export async function exportNotebook(
       try {
         const { data, contentType } = await api.fetchResource(src);
         const ext = detectExtension(data, contentType, src);
-        const fileName = uniqueName(pageState.usedImages, `${pageBase}_${i + 1}${ext}`);
-        pageState.imagesDir ??= await ensureSubdir("_images");
-        await fs.writeFile(path.join(pageState.imagesDir, fileName), data);
+        const planned = path.join(pageDir, "_images", `${pageBase}_${i + 1}${ext}`);
+        let fileName = uniqueName(pageState.usedImages, path.basename(planned));
+        const target = resolveConflict(path.join(pageDir, "_images", fileName), onConflict);
+        if (target !== null) {
+          if (path.basename(target) !== fileName) {
+            fileName = path.basename(target);
+            pageState.usedImages.add(fileName);
+          }
+          pageState.imagesDir ??= await ensureSubdir("_images");
+          await fs.writeFile(target, data);
+        }
+        // "skip" + existing file: reference it without rewriting.
         imagePaths.set(src, encodeMdPath(`_images/${fileName}`));
         images++;
       } catch (err) {
@@ -364,9 +514,17 @@ export async function exportNotebook(
           const ext = path.extname(candidate);
           candidate = `${candidate.slice(0, -ext.length)}_${abbreviateName(pageBase)}${ext}`;
         }
-        const fileName = uniqueName(pageState.usedAttachments, candidate);
-        pageState.attachmentsDir ??= await ensureSubdir("_attachments");
-        await fs.writeFile(path.join(pageState.attachmentsDir, fileName), data);
+        let fileName = uniqueName(pageState.usedAttachments, candidate);
+        const target = resolveConflict(path.join(pageDir, "_attachments", fileName), onConflict);
+        if (target !== null) {
+          if (path.basename(target) !== fileName) {
+            fileName = path.basename(target);
+            pageState.usedAttachments.add(fileName);
+          }
+          pageState.attachmentsDir ??= await ensureSubdir("_attachments");
+          await fs.writeFile(target, data);
+        }
+        // "skip" + existing file: reference it without rewriting.
         pageState.attachmentPaths.set(href, encodeMdPath(`_attachments/${fileName}`));
         attachments++;
       } catch (err) {
@@ -413,10 +571,185 @@ export async function exportNotebook(
     log(`exported ${out.relToNb}`);
   };
 
-  for (const plan of sectionPlans) {
-    await fs.mkdir(plan.sectionDir, { recursive: true });
-    for (const root of plan.roots) await writePage(root);
+  // --- write pass (skipped entirely in dry-run) ------------------------------
+  const manifest: ManifestEntry[] = [];
+  if (!dryRun) {
+    await fs.mkdir(notebookDir, { recursive: true });
+    for (const plan of sectionPlans) {
+      await fs.mkdir(plan.sectionDir, { recursive: true });
+      for (const root of plan.roots) await writePage(root);
+    }
+    // History: sha1 per output file on disk (covers files kept via
+    // onConflict "skip" too), for the next run's diff report.
+    const onDisk = new Map<string, string>();
+    await hashTree(notebookDir, notebookDir, onDisk);
+    const history: HistoryFile = {
+      notebookId: notebook.id,
+      notebook: notebook.displayName,
+      exportedAt: new Date().toISOString(),
+      files: Object.fromEntries(onDisk),
+    };
+    await fs.writeFile(historyPath, JSON.stringify(history, null, 2) + "\n", "utf8");
+  } else {
+    // Dry-run manifest: page HTML is fetched (read-only) so images and
+    // attachments can be listed; nothing is downloaded or written.
+    const collect = async (node: PageNode): Promise<void> => {
+      const out = node.out!;
+      manifest.push({ file: out.relToNb, kind: "page" });
+      const pageDirRel = path.relative(notebookDir, out.pageDir).split(path.sep).join("/");
+      const st = stateFor(out.pageDir);
+      let html = "";
+      try {
+        html = await api.getPageHtml(node.page.id);
+      } catch (err) {
+        errors++;
+        log(`warning: could not read page "${node.page.title}": ${(err as Error).message}`);
+      }
+      const srcs = extractImageSrcs(html);
+      for (let i = 0; i < srcs.length; i++) {
+        const name = uniqueName(st.usedImages, `${out.pageBase}_${i + 1}${extFromUrl(srcs[i]) || ".img"}`);
+        manifest.push({ file: `${pageDirRel}/_images/${name}`, kind: "image" });
+      }
+      for (const { href, text } of extractAttachmentLinks(html)) {
+        if (st.attachmentPaths.has(href)) continue;
+        const urlName = baseNameFromUrl(href);
+        const urlExt = extFromUrl(href);
+        const textExt = path.extname(text);
+        let candidate: string;
+        if (text && textExt) candidate = sanitizeFilename(text);
+        else if (urlName && urlExt) candidate = sanitizeFilename(urlName);
+        else candidate = (sanitizeFilename(urlName || text) || "attachment") + (urlExt || ".bin");
+        if (st.usedAttachments.has(candidate)) {
+          const ext = path.extname(candidate);
+          candidate = `${candidate.slice(0, -ext.length)}_${abbreviateName(out.pageBase)}${ext}`;
+        }
+        const name = uniqueName(st.usedAttachments, candidate);
+        st.attachmentPaths.set(href, name);
+        manifest.push({ file: `${pageDirRel}/_attachments/${name}`, kind: "attachment" });
+      }
+      for (const child of node.children) await collect(child);
+    };
+    for (const plan of sectionPlans) {
+      for (const root of plan.roots) await collect(root);
+    }
+    pages = manifest.filter((m) => m.kind === "page").length;
+    images = manifest.filter((m) => m.kind === "image").length;
+    attachments = manifest.filter((m) => m.kind === "attachment").length;
+    for (const m of manifest) log(`dry-run: would export ${m.kind} ${m.file}`);
   }
 
-  return { notebookDir, pages, images, attachments, errors };
+  // --- diff against the previous history --------------------------------------
+  let diff: ExportDiff | undefined;
+  if (prevHistory) {
+    const prev = prevHistory.files;
+    // Dry-run resource names guess the extension — match history entries by
+    // path-without-extension as well as by exact path.
+    const stemKey = (rel: string): string => {
+      const i = rel.lastIndexOf("/");
+      const dir = i === -1 ? "" : rel.slice(0, i + 1);
+      const base = i === -1 ? rel : rel.slice(i + 1);
+      return dir + base.slice(0, base.length - path.extname(base).length);
+    };
+    const prevByStem = new Map<string, string>();
+    for (const k of Object.keys(prev)) prevByStem.set(stemKey(k), k);
+
+    const current = new Map<string, string | null>();
+    if (dryRun) {
+      for (const m of manifest) current.set(m.file, await shaOfPlanned(notebookDir, m.file));
+    } else {
+      await hashTree(notebookDir, notebookDir, current as Map<string, string>);
+    }
+    diff = { added: [], changed: [], unchanged: 0, removed: [] };
+    const matchedPrev = new Set<string>();
+    for (const [rel, sha] of current) {
+      const prevKey = rel in prev ? rel : prevByStem.get(stemKey(rel));
+      if (prevKey === undefined || sha === null) diff.added.push(rel);
+      else {
+        matchedPrev.add(prevKey);
+        if (prev[prevKey] !== sha) diff.changed.push(rel);
+        else diff.unchanged++;
+      }
+    }
+    for (const rel of Object.keys(prev)) if (!matchedPrev.has(rel)) diff.removed.push(rel);
+    log(
+      `diff vs ${HISTORY_FILE}: ${diff.added.length} added, ${diff.changed.length} changed, ` +
+        `${diff.unchanged} unchanged, ${diff.removed.length} removed`,
+    );
+  }
+
+  return {
+    notebookDir,
+    pages,
+    images,
+    attachments,
+    errors,
+    skipped,
+    ...(dryRun ? { manifest } : {}),
+    ...(diff ? { diff } : {}),
+  };
+}
+
+// --- batch export (plan #2 step 4) ------------------------------------------
+
+export interface BatchProgress {
+  /** 1-based index of the notebook currently exporting. */
+  notebookIndex: number;
+  notebooksTotal: number;
+  /** Notebook display name. */
+  notebook: string;
+  phase: "start" | "done";
+  result?: ExportResult;
+}
+
+export interface BatchOptions extends Omit<ExportOptions, "notebook"> {
+  /** Notebook names or ids to export, in order. */
+  notebooks: string[];
+  /** Aborted between notebooks (and passed on to callers' HTTP layer). */
+  signal?: AbortSignal;
+  onProgress?: (info: BatchProgress) => void;
+}
+
+export interface BatchResult {
+  results: ExportResult[];
+  totalPages: number;
+  totalImages: number;
+  totalAttachments: number;
+  totalErrors: number;
+  totalSkipped: number;
+}
+
+/**
+ * Exports several notebooks sequentially into `<outDir>/<notebook>/`.
+ * Reports combined progress via `onProgress`; an aborted `signal` stops
+ * between notebooks (a `DOMException`-style AbortError is thrown).
+ */
+export async function exportNotebooks(api: OneNoteApi, opts: BatchOptions): Promise<BatchResult> {
+  const { notebooks, signal, onProgress, ...rest } = opts;
+  const results: ExportResult[] = [];
+  let totalPages = 0, totalImages = 0, totalAttachments = 0, totalErrors = 0, totalSkipped = 0;
+
+  const all = await api.listNotebooks();
+  const resolved: string[] = [];
+  for (const wanted of notebooks) {
+    const nb =
+      all.find((n) => n.id === wanted) ??
+      all.find((n) => n.displayName.toLowerCase() === wanted.toLowerCase());
+    if (!nb) {
+      const available = all.map((n) => n.displayName).join(", ") || "(none)";
+      throw new Error(`Notebook not found: ${wanted}. Available notebooks: ${available}`);
+    }
+    resolved.push(nb.id);
+  }
+
+  for (let i = 0; i < resolved.length; i++) {
+    if (signal?.aborted) throw new Error("Export aborted");
+    const nb = all.find((n) => n.id === resolved[i])!;
+    onProgress?.({ notebookIndex: i + 1, notebooksTotal: resolved.length, notebook: nb.displayName, phase: "start" });
+    const r = await exportNotebook(api, { ...rest, notebook: nb.id });
+    results.push(r);
+    totalPages += r.pages; totalImages += r.images; totalAttachments += r.attachments;
+    totalErrors += r.errors; totalSkipped += r.skipped;
+    onProgress?.({ notebookIndex: i + 1, notebooksTotal: resolved.length, notebook: nb.displayName, phase: "done", result: r });
+  }
+  return { results, totalPages, totalImages, totalAttachments, totalErrors, totalSkipped };
 }

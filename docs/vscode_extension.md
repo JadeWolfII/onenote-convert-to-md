@@ -3,9 +3,9 @@
 A VS Code extension (`vscode-extension/`) wrapping the converter core in
 `src/`: a sidebar tree of notebooks → section groups → sections (checkboxes)
 → pages, sign-in via the same Entra app registration and token cache as the
-CLI, and an "Export selected sections…" command with progress and an output
-log. The CLI keeps working unchanged; both share `src/` (bundled into the
-extension with esbuild, zero runtime dependencies).
+CLI, and "Export selected…" / "Dry run selected…" commands with progress and
+an output log. The CLI keeps working unchanged; both share `src/` (bundled
+into the extension with esbuild, zero runtime dependencies).
 
 ## Setup
 
@@ -36,28 +36,78 @@ extension with esbuild, zero runtime dependencies).
    `npm run compile` in `vscode-extension/` (`npm run watch` for
    auto-rebuild on changes).
 3. Click the **OneNote** icon in the activity bar → the **Notebooks** view
-   opens. If empty: Ctrl+Shift+P → **"OneNote: Refresh notebooks"**.
+   opens. If empty: Ctrl+Shift+P → **"OneNote: Refresh notebooks"** (or the
+   ⟳ button in the view's title bar). The view title bar also has the
+   **Export** (⇪), **Dry run** (👁) and **Filter pages** (filter) buttons —
+   the same commands are in the Command Palette (Ctrl+Shift+P → "OneNote: …").
+   Right-click a **notebook or section** in the tree for inline actions:
+   **Export this…** / **Dry run this…** (run on just that item). The view
+   title bar also has a **Sign in** (key) button.
 4. Ctrl+Shift+P → **"OneNote: Sign in"**. With a valid cached token
    (`~/.onenote-convert-to-md/token.json`, shared with the CLI) it signs in
    instantly; otherwise a notification shows the device code (also copied to
    the clipboard) with an "Open sign-in page" button — click it and enter the
    code. The status bar (bottom left) switches from "OneNote: sign in" to
    "✓ OneNote".
-5. Expand a notebook, **check the sections** to export (persists across
-   restarts).
-6. Ctrl+Shift+P → **"OneNote: Export selected sections…"** → pick an output
-   folder. Progress shows as a notification; the full log is in the
+5. Expand a notebook, **check the sections** to export — or check the
+   **notebook itself** to export all of it (selections persist across
+   restarts). **"OneNote: Filter pages…"** narrows the page list by title.
+6. Ctrl+Shift+P → **"OneNote: Export selected…"** → pick an output folder
+   (prefilled from `onenoteConvert.defaultOutDir` when set). Progress shows
+   as a notification; the full log — including the per-run **diff vs the
+   previous export** (`N added, N changed, N unchanged, N removed`, from
+   `.onenote-export.json` in each notebook folder) — is in the
    **"OneNote Export"** output channel. At the end: "Reveal in Explorer".
-7. Result: `<out>/<notebook>/<section>/…md`, same layout as the CLI export.
+   If `onenoteConvert.onConflict` is empty, you are asked what to do with
+   existing files (skip / overwrite / rename).
+7. Ctrl+Shift+P → **"OneNote: Dry run selected…"** writes nothing — it opens
+   a read-only document with the manifest (every page/image/attachment and
+   its target path) plus the diff vs. the previous export.
+8. Result: `<out>/<notebook>/<section>/…md`, same layout as the CLI export.
+
+## Settings
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `onenoteConvert.clientId` | `""` | Entra app registration client id (falls back to `ONENOTE_CLIENT_ID`) |
+| `onenoteConvert.linkStyle` | `relative` | internal page links → relative `.md` links or `[[wikilinks]]` |
+| `onenoteConvert.highlightStyle` | `mark` | highlights as `==text==` or `<mark>` with the color |
+| `onenoteConvert.frontmatter` | `true` | YAML frontmatter per page |
+| `onenoteConvert.onConflict` | `""` | existing-file policy: `skip` / `overwrite` / `rename`; empty = ask per run |
+| `onenoteConvert.defaultOutDir` | `""` | prefill for the output-folder picker (`~` expanded) |
 
 Troubleshooting: activation errors appear in **Help → Toggle Developer Tools**
 (console); Graph errors/retries are logged in the "OneNote Export" output
 channel.
 
+- **"Failed to register Continue config.yaml schema … `yaml.schemas` is not a
+  registered configuration"** — this comes from the *Continue* extension,
+  not from OneNote to Markdown (this extension never writes to User
+  Settings). It means the YAML extension (`redhat.vscode-yaml`) is not
+  installed, so Continue cannot register its schema. Harmless for the
+  OneNote export; fix by installing the YAML extension (Extensions view →
+  "YAML", or `codium --install-extension redhat.vscode-yaml`) or by
+  disabling Continue if you don't use it.
+
 ### Running under Flatpak (VSCodium)
 
-- `npm`/esbuild run fine inside the Flatpak sandbox; the token cache in the
-  home directory is shared with the host CLI.
+- **The F5 pre-launch task (`npm: compile`) can fail inside the Flatpak
+  sandbox** with `npm: příkaz nenalezen` (exit 127) — the sandbox doesn't see
+  the host's `/usr/bin/npm` — or with `bad interpreter: /usr/bin/node-22`
+  (exit 126) when calling `/run/host/usr/bin/npm` directly, because npm's
+  shebang `#!/usr/bin/node-22` resolves to the *runtime's* /usr/bin, not the
+  host's. The task therefore falls back to running the build script with the
+  **host node explicitly**: `LD_LIBRARY_PATH=/run/host/lib64:… /run/host/usr/bin/node esbuild.js`
+  (same as `npm run compile`, without npm; the `LD_LIBRARY_PATH` is needed
+  because host node links against the host's `libnode.so.127` in `/lib64`,
+  which the sandbox loader can't see — without it you get
+  `error while loading shared libraries: libnode.so.127`). That needs host
+  filesystem access: `flatpak override --user --filesystem=host org.vscodium.codium`.
+  Without it, build from a **host terminal** instead (outside VSCodium):
+  `cd vscode-extension && npm run watch` — F5 then uses the already-built
+  `out/extension.js`.
+- The token cache in the home directory is shared with the host CLI (the
+  Flatpak sees the same `$HOME`).
 - `vscode.env.openExternal` (the "Open sign-in page" button) can fail
   silently under Flatpak — fallback: the verification URL and code are in the
   notification text, on the clipboard, and in the "OneNote Export" channel;
@@ -68,11 +118,15 @@ channel.
 
 ## Layout
 
-- `src/extension.ts` — activation, commands, status bar
+- `src/extension.ts` — activation, commands (sign in / refresh / export /
+  dry run / filter pages), status bar, conflict QuickPick
 - `src/api.ts` — Graph client factory (token cache + device code + retries)
-- `src/notebookTree.ts` — tree data provider with checkbox state
-- Core (`../src/`): `exportNotebook` accepts `sections?: string[]` (ids or
-  names, case-insensitive) and the `GraphClient` accepts an `AbortSignal`.
+- `src/notebookTree.ts` — tree data provider: notebook + section checkboxes,
+  page-title filter
+- Core (`../src/`): `exportNotebook` accepts `sections?`, `frontmatter?`,
+  `linkStyle?`, `highlightStyle?`, `onConflict?`, `dryRun?` and the
+  `GraphClient` accepts an `AbortSignal`; `exportNotebooks` is the batch
+  entry point used by the CLI `--all`.
 
 Packaging to a `.vsix` (optional, later): install `vsce` and run
 `vsce package`.

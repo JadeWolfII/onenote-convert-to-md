@@ -9,7 +9,7 @@ node --test "tests/**/*.test.ts"
 ```
 
 Node runs the `.ts` sources directly (Node 22.18+); no build step. Current
-suite: 83 tests.
+suite: 104 tests.
 
 ## Typecheck
 
