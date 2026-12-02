@@ -14,7 +14,7 @@ Markdown file tree.
 
 ## Repository
 
-- GitHub: not created yet — create and wire up per `docs/setup_github_repository.md`
+- GitHub: <https://github.com/JadeWolfII/onenote-convert-to-md> (created)
 
 ## Layout
 

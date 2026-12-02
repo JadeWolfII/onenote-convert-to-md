@@ -128,5 +128,46 @@ channel.
   `GraphClient` accepts an `AbortSignal`; `exportNotebooks` is the batch
   entry point used by the CLI `--all`.
 
-Packaging to a `.vsix` (optional, later): install `vsce` and run
-`vsce package`.
+## Packaging a `.vsix` and publishing to the marketplace
+
+### Build the .vsix locally
+
+```bash
+cd vscode-extension
+npm install            # once — devDeps incl. @vscode/vsce
+npm run package        # = vsce package → onenote-convert-to-md-<version>.vsix
+```
+
+The `.vsix` is a build artifact (gitignored: `vscode-extension/*.vsix`) and
+contains only `package.json`, `README.md`, `media/icon.svg` and the bundled
+`out/extension.js` (`.vscodeignore` keeps sources/tests out).
+
+### Install the .vsix locally (test the package)
+
+- Extensions view → **…** → **Install from VSIX…** → pick the `.vsix`, or
+- `codium --install-extension vscode-extension/onenote-convert-to-md-0.1.0.vsix`
+
+Then reload the window; the extension runs from the installed package.
+
+### Publish to the Visual Studio Marketplace (manual)
+
+1. **Publisher**: create one at <https://marketplace.visualstudio.com/manage>
+   (needs an Azure DevOps organization) and set its name as `"publisher"` in
+   `vscode-extension/package.json` (currently `"local"`).
+2. **Personal access token**: Azure DevOps → User settings → Personal access
+   tokens → New token, scope **Marketplace → Manage**.
+3. **Login**: `cd vscode-extension && npx vsce login <publisher>` — paste the
+   PAT when asked (stored in the vsce credentials store).
+4. **Release**: bump `"version"` in `package.json`, `npm run package`, then
+   `npx vsce publish` (or `npx vsce publish onenote-convert-to-md-<version>.vsix`
+   to publish an existing file). New versions need a higher version number.
+5. **Alternative — manual upload**: on the publisher's manage page
+   (<https://marketplace.visualstudio.com/manage/publishers/<publisher>>)
+   → upload the `.vsix` directly; Microsoft reviews before it goes live.
+6. **Open VSX** (for VSCodium users, no Microsoft account needed):
+   <https://open-vsx.org> → publish with `npx ovsx publish` (needs an
+   open-vsx account token, `OVSX_PAT`).
+
+Note: publishing is a public, production action — run it only when ready
+(and with an explicit go-ahead). The extension id is
+`<publisher>.onenote-convert-to-md`.

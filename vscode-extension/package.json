@@ -12,6 +12,10 @@
     "Other"
   ],
   "main": "./out/extension.js",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JadeWolfII/onenote-convert-to-md.git"
+  },
   "contributes": {
     "viewsContainers": {
       "activitybar": [
@@ -119,13 +123,19 @@
         },
         "onenoteConvert.linkStyle": {
           "type": "string",
-          "enum": ["relative", "wikilinks"],
+          "enum": [
+            "relative",
+            "wikilinks"
+          ],
           "default": "relative",
           "description": "How internal OneNote page links are exported: relative .md links (default) or Obsidian [[wikilinks]]."
         },
         "onenoteConvert.highlightStyle": {
           "type": "string",
-          "enum": ["mark", "color"],
+          "enum": [
+            "mark",
+            "color"
+          ],
           "default": "mark",
           "description": "How OneNote highlights are rendered: ==text== (default) or <mark> keeping the highlight color."
         },
@@ -136,7 +146,12 @@
         },
         "onenoteConvert.onConflict": {
           "type": "string",
-          "enum": ["", "skip", "overwrite", "rename"],
+          "enum": [
+            "",
+            "skip",
+            "overwrite",
+            "rename"
+          ],
           "default": "",
           "description": "What to do when an output file already exists: skip (keep it), overwrite, or rename (write <name>-2.md). Empty = ask before every export."
         },
@@ -151,11 +166,14 @@
   "scripts": {
     "compile": "node esbuild.js",
     "watch": "node esbuild.js --watch",
-    "typecheck": "tsc -p . --noEmit"
+    "typecheck": "tsc -p . --noEmit",
+    "vscode:prepublish": "npm run compile",
+    "package": "vsce package"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.24.0",
     "typescript": "^5.6.0"
   }

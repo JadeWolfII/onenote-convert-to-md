@@ -32,3 +32,4 @@ vscode-extension/out/
 
 # But keep the extension dev configs (launch/tasks) — they are committed
 !vscode-extension/.vscode/
+vscode-extension/*.vsix

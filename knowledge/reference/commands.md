@@ -25,7 +25,11 @@ vscode-extension/node_modules/.bin/tsc --noEmit -p tsconfig.json \
 
 ```bash
 cd vscode-extension && npm run compile   # esbuild → out/extension.js
+npm run package                          # vsce → onenote-convert-to-md-<ver>.vsix (gitignored)
 ```
+
+Marketplace deploy manual: `docs/vscode_extension.md` ("Packaging a .vsix
+and publishing to the marketplace").
 
 ## CLI smoke (no network)
 
