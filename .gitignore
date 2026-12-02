@@ -20,6 +20,8 @@ venv/
 # Local config with secrets — never commit
 *.local.ini
 onenote-convert-md.json
+knowledge/journal/
+knowledge/plans/used or old planned/
 
 # VS Code workspace
 *.code-workspace
