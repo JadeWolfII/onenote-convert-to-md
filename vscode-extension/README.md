@@ -6,6 +6,8 @@ device-code sign-in, and export commands with progress, dry-run, conflict
 policy and export history. The Markdown layout is identical to the companion
 CLI (`onenote-convert-to-md`).
 
+**Note**: *The converter is still work in progress. Unfortunately onenote format is not really standardized, so this is a best-effort converter. Please keep in mind that your mileage may vary and that you may need to do some manual cleanup.*
+
 ## What you get
 
 - **Sidebar view "OneNote → Notebooks"**: notebooks, section groups,
@@ -123,3 +125,12 @@ see the repository's `docs/usage.md` and `docs/settings.md`.
 
 <https://github.com/JadeWolfII/onenote-convert-to-md> — source, CLI,
 full docs (`docs/`), tests.
+
+
+## Buy me a coffee
+
+If you find this tool useful and made your life a little easier and you want to thank me, you can do so here:
+
+[Buy me a coffee! ☕](https://www.buymeacoffee.com/jadewolfii)
+
+

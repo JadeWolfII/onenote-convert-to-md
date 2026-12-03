@@ -13,6 +13,8 @@ Comes in two forms sharing one zero-dependency core:
   sign-in, export with progress, dry-run and conflict handling
   (`vscode-extension/`, also as `.vsix`)
 
+**Note**: *The converter is still work in progress. Unfortunately onenote format is not really standardized, so this is a best-effort converter. Please keep in mind that your mileage may vary and that you may need to do some manual cleanup.*
+
 ## Features
 
 - One `.md` per page: section folders mirror the notebook/section-group
@@ -119,3 +121,9 @@ Mostly limits of what the Graph API serializes into page HTML (details in
 ## Repository
 
 <https://github.com/JadeWolfII/onenote-convert-to-md>
+
+## Buy me a coffee
+
+If you find this tool useful and made your life a little easier and you want to thank me, you can do so here:
+
+[Buy me a coffee! ☕](https://www.buymeacoffee.com/jadewolfii)

@@ -164,9 +164,24 @@ Then reload the window; the extension runs from the installed package.
 5. **Alternative — manual upload**: on the publisher's manage page
    (<https://marketplace.visualstudio.com/manage/publishers/<publisher>>)
    → upload the `.vsix` directly; Microsoft reviews before it goes live.
-6. **Open VSX** (for VSCodium users, no Microsoft account needed):
-   <https://open-vsx.org> → publish with `npx ovsx publish` (needs an
-   open-vsx account token, `OVSX_PAT`).
+6. **Open VSX** — required for VSCodium users: VSCodium does not read the
+   Microsoft Marketplace (its default gallery is <https://open-vsx.org>),
+   so an extension visible in VS Code is **not** visible in VSCodium until
+   published to Open VSX:
+   1. Create an account at <https://open-vsx.org> → user settings →
+      **Access Tokens** → create a token; export it: `export OVSX_PAT=<token>`.
+   2. The Open VSX *namespace* must equal the `publisher` field in
+      `vscode-extension/package.json`. If not yet claimed:
+      `npx ovsx create-namespace <publisher>` (prove ownership if asked).
+   3. `cd vscode-extension && npx ovsx publish` (publishes the packaged
+      `.vsix`; or `npx ovsx publish onenote-convert-to-md-<version>.vsix`).
+   4. Verify at `https://open-vsx.org/extension/<publisher>/onenote-convert-to-md`,
+      then in VSCodium: Extensions view → search the extension name → Install.
+      (If VSCodium still shows nothing, check which gallery it uses:
+      `Help → Toggle Developer Tools` → the `extensionsGallery` entry in
+      product.json; Flatpak builds point at open-vsx.org by default.)
+   Alternative without publishing: users install the `.vsix` manually
+   (Extensions view → … → Install from VSIX).
 
 Note: publishing is a public, production action — run it only when ready
 (and with an explicit go-ahead). The extension id is
