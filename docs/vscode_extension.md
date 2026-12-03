@@ -180,6 +180,9 @@ Then reload the window; the extension runs from the installed package.
       (If VSCodium still shows nothing, check which gallery it uses:
       `Help → Toggle Developer Tools` → the `extensionsGallery` entry in
       product.json; Flatpak builds point at open-vsx.org by default.)
+   Note: Open VSX rejects packages without a license. The extension ships
+   `vscode-extension/LICENSE` (MIT, mirrored at the repo root), which
+   `vsce package` bundles into the `.vsix` as `extension/LICENSE.txt`.
    Alternative without publishing: users install the `.vsix` manually
    (Extensions view → … → Install from VSIX).
 

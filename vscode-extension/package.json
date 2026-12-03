@@ -4,6 +4,7 @@
   "description": "Export OneNote notebooks to a Markdown file tree — sidebar notebook/section picker with checkboxes, sign-in, export with progress.",
   "version": "0.1.1",
   "private": true,
+  "license": "MIT",
   "publisher": "JadeWolfII",
   "icon": "media/icon.png",
   "engines": {

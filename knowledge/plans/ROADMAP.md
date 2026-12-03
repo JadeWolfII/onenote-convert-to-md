@@ -10,8 +10,16 @@ OBSOLETE (archived into `used or old planned/`).
 
 ## Active
 
-No active plans — all three plans are DONE and archived (see below). New
-work starts with a new plan written per `../prompts/planning_rule.md`.
+- `local-onenote-files.md` — **DRAFT** (proposed 2026-12-03): convert locally
+  saved OneNote files (`.mht` web-archive exports, `.one` section/backup
+  files via OLE) to Markdown without Graph sign-in — new `local` CLI
+  subcommand, `.mht` importer reusing `html-to-md.ts`, `.one` importer with
+  a OneNote-XML → MD mapper, shared output writer, extension "Import local
+  file…" later. Next step: spike on real sample files (ask user for a
+  `.mht` and a `.one`), then approve.
+
+All three earlier plans are DONE and archived (see below). New work starts
+with a new plan written per `../prompts/planning_rule.md`.
 
 ## Executed / archived (context only, no action)
 

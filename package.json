@@ -4,6 +4,7 @@
   "description": "CLI that converts OneNote notebooks into Markdown files via the Microsoft Graph API",
   "type": "module",
   "private": true,
+  "license": "MIT",
   "engines": {
     "node": ">=22.18"
   },
