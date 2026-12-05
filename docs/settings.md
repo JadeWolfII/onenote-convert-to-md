@@ -82,6 +82,7 @@ CLI flag  >  settings file  >  environment variable  >  built-in default
 | `--code-language-detection <scope>` | `format.codeLanguageDetection` | `blocks` \| `all` \| `off` |
 | `--code-language-confidence <0–1>` | `format.codeLanguageConfidence` | minimum confidence for a language tag (default `0.2`) |
 | `--code-language-exclude <a,b>` | `format.codeLanguageExclude` | comma-separated languages never tagged (default: `markdown`) |
+| `--sql-dialects` / `--no-sql-dialects` | `format.sqlDialects` | refine `sql` fences to `plsql`/`tsql`/… (default: off — plain `sql`) |
 | `--debug-source` | `debug.saveSourceHtmlFiles` | also save raw OneNote HTML per page to `_source/` (default: off) |
 | `--config <path>` | — | settings file location (a leading `~` is expanded by the CLI) |
 | `-h, --help` | — | usage summary |
@@ -106,9 +107,10 @@ accept both `--flag value` and `--flag=value`; via npm always put `--` after
 | `format.highlightStyle` | `"mark"` \| `"color"` | `"mark"` | how OneNote highlights are rendered |
 | `export.onConflict` | `"skip"` \| `"overwrite"` \| `"rename"` | `"skip"` | what to do when an output file already exists |
 | `export.dryRun` | boolean | `false` | report what would be exported (manifest + diff), write nothing |
-| `format.codeLanguageDetection` | `"blocks"` \| `"all"` \| `"off"` | `"blocks"` | tag code blocks with the detected language |
+| `format.codeLanguageDetection` | `"blocks"` \| `"all"` \| `"off"` | `"blocks"` | tag code blocks with the detected language (`"all"` = experimental, not recommended) |
 | `format.codeLanguageConfidence` | number 0–1 | `0.2` | minimum detection confidence for a language tag |
 | `format.codeLanguageExclude` | string[] | `["markdown"]` | languages never tagged (model ids or fence tags); `[]` re-enables all |
+| `format.sqlDialects` | boolean | `false` | refine `sql` fences to sub-dialect tags (`plsql`/`tsql`/…) — off by default because Obsidian only highlights plain `sql` |
 | `debug.saveSourceHtmlFiles` | boolean or 1/0 | `false` | save each page's raw OneNote HTML to `<pageDir>/_source/<page>.html` |
 | `convert.outToSourceParent` | boolean | `false` | `convert` only: write the .md into the parent folder of the source file's folder (next to `_source/`) |
 
@@ -213,31 +215,30 @@ This setting adds the **language tag** to the fence (```` ```sql ````,
 model (the same one VS Code uses, via the `@vscode/vscode-languagedetection`
 package — the project's only runtime dependency):
 
-- `"blocks"` (default) — detect the language for identified code blocks
-  (monospace-font blocks / `<pre>` → fences, indented code runs) **and** for
-  whole plain paragraphs that look code-ish (code pasted as normal text,
-  guarded by a heuristic pre-filter). One pasted code blob stays **one
-  fence**: consecutive code-ish blocks (including blank lines, `---`
-  separators and comment-only lines like `--`) are grouped into a single
-  fenced block, and a following prose paragraph is never absorbed into the
-  run
-- `"all"` — additionally test **every** plain paragraph without the
-  heuristic pre-filter (guarded only by the size gate + confidence) — use a
-  higher `codeLanguageConfidence` here (≥ 0.5 recommended), because prose is
-  the main false-positive risk
+- `"blocks"` (default) — tag only the code blocks the renderer identified
+  from the OneNote markup: monospace-font blocks / `<pre>` and **whole-div
+  pasted snippets** (a `<div>` whose text as a whole is one code paste — see
+  above). Plain paragraphs are never inspected: in OneNote HTML every line is
+  its own `<p>`, so paragraph-level heuristics misfire (tables, URLs, stray
+  lines get fenced or split wrongly)
+- `"all"` — **experimental, not recommended**: additionally tests **every**
+  plain paragraph without the heuristic pre-filter (guarded only by the size
+  gate + confidence). Use a higher `codeLanguageConfidence` here (≥ 0.5),
+  because prose false positives are the main risk; expect to tune per note
 - `"off"` — leave fences bare
 
 One pasted snippet stays **one fence** even when OneNote delivers it as
 several blocks: adjacent untagged fences separated only by blank lines,
 `---` separators or comment-only lines are merged before tagging (fences
-separated by real prose stay separate). The same grouping applies to plain
-paragraphs in `"all"` scope.
+separated by real prose stay separate).
 
-When the model answers `sql`, a keyword pass refines the tag to a dialect —
-`plsql` (Oracle: `varchar2`, `:=`, `FUNCTION … RETURN`, `DBMS_*`…), `tsql`
-(SQL Server: `EXEC sp_*`, `DECLARE @x`, `OPENJSON`, `NVARCHAR`…), `psql`,
-`mysql`, `sqlite` — requiring at least two distinct signals so a single stray
-keyword cannot flip the tag; otherwise the fence stays plain `sql`.
+When `format.sqlDialects` is `true` (default `false`) and the model answers
+`sql`, a keyword pass refines the tag to a dialect — `plsql` (Oracle:
+`varchar2`, `:=`, `FUNCTION … RETURN`, `DBMS_*`…), `tsql` (SQL Server:
+`EXEC sp_*`, `DECLARE @x`, `OPENJSON`, `NVARCHAR`…), `psql`, `mysql`,
+`sqlite` — requiring at least two distinct signals so a single stray keyword
+cannot flip the tag; otherwise the fence stays plain `sql`. Default off
+because Obsidian (and most renderers) only highlight plain `sql`.
 
 ### `codeLanguageConfidence` (default `0.2`)
 

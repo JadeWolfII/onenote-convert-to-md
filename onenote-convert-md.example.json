@@ -18,7 +18,8 @@
     "highlightStyle": "mark",
     "codeLanguageDetection": "blocks",
     "codeLanguageConfidence": 0.2,
-    "codeLanguageExclude": ["markdown"]
+    "codeLanguageExclude": ["markdown"],
+    "sqlDialects": false
   },
   "debug": {
     "saveSourceHtmlFiles": false

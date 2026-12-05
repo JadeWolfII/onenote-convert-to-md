@@ -118,3 +118,10 @@ test("convert command and --source flag", () => {
   assert.equal(eq.source, "./dump.html");
   assert.equal(eq.out, "./out.md");
 });
+
+test("--sql-dialects / --no-sql-dialects", () => {
+  assert.equal(parseArgs(["--sql-dialects"]).sqlDialects, true);
+  assert.equal(parseArgs(["--no-sql-dialects"]).sqlDialects, false);
+  assert.equal(parseArgs(["--sql-dialects=true"]).sqlDialects, true);
+  assert.equal(parseArgs([]).sqlDialects, undefined);
+});

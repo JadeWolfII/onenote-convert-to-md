@@ -51,14 +51,17 @@ export interface LocalConvertOptions {
   /** How to render OneNote highlights: "mark" (default) | "color". */
   highlightStyle?: "mark" | "color";
   /**
-   * Tag code blocks with the detected language: "blocks" (default) | "all"
-   * | "off" — same semantics as in the Graph export.
+   * Tag code blocks with the detected language: "blocks" (default) tags only
+   * renderer-identified code (marked/whole-div) | "all" (experimental, also
+   * plain paragraphs) | "off" — same semantics as in the Graph export.
    */
   codeLanguageDetection?: "blocks" | "all" | "off";
   /** Minimum detection confidence (0–1) for a language tag. */
   codeLanguageConfidence?: number;
   /** Languages never tagged (default ["markdown"]). */
   codeLanguageExclude?: string[];
+  /** Refine detected `sql` fences to sub-dialect tags (default: false). */
+  sqlDialects?: boolean;
   log?: (message: string) => void;
 }
 
@@ -88,6 +91,7 @@ export async function convertSourceHtml(
         scope: codeScope,
         confidence: opts.codeLanguageConfidence,
         exclude: opts.codeLanguageExclude,
+        sqlDialects: opts.sqlDialects,
         onWarning: (m) => {
           if (!warnedCodeLang) {
             warnedCodeLang = true;

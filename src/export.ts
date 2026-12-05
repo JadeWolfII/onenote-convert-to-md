@@ -83,10 +83,11 @@ export interface ExportOptions {
    */
   dryRun?: boolean;
   /**
-   * Tag code blocks (fenced blocks and indented runs) with the programming
-   * language via ML detection: "blocks" (default) only identified code,
-   * "all" also inspects plain paragraphs (use a higher confidence then),
-   * "off" disables.
+   * Tag code blocks with the programming language via ML detection:
+   * "blocks" (default) tags only renderer-identified code (OneNote-marked
+   * monospace/`<pre>` blocks and whole-div pasted snippets), "all"
+   * (experimental) also inspects every plain paragraph (use a higher
+   * confidence then), "off" disables.
    */
   codeLanguageDetection?: "blocks" | "all" | "off";
   /**
@@ -101,6 +102,12 @@ export interface ExportOptions {
    * tag is never useful (and image/link-only blocks get misread as Markdown).
    */
   codeLanguageExclude?: string[];
+  /**
+   * Refine detected `sql` fences to sub-dialect tags (plsql/tsql/…)
+   * (default: false — plain `sql`, which all renderers incl. Obsidian
+   * highlight).
+   */
+  sqlDialects?: boolean;
   /**
    * Debug mode: also write each page's raw OneNote HTML (the Graph page
    * content response, unmodified) to `<pageDir>/_source/<pageBase>.html`,
@@ -591,6 +598,7 @@ export async function exportNotebook(
           scope: codeScope,
           confidence: opts.codeLanguageConfidence,
           exclude: opts.codeLanguageExclude,
+          sqlDialects: opts.sqlDialects,
           onWarning: (m) => {
             if (!warnedCodeLang) {
               warnedCodeLang = true;

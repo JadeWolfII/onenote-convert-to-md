@@ -41,9 +41,10 @@ Options (both "--flag value" and "--flag=value" forms work):
   --frontmatter / --no-frontmatter   YAML frontmatter per page (default: on)
   --link-style     relative (default) | wikilinks — internal page link style
   --highlight-style  mark (default) | color — how highlights are rendered
-  --code-language-detection  blocks (default) | all | off — tag code blocks and plain code paragraphs with the detected language
+  --code-language-detection  blocks (default) | all (experimental) | off — tag OneNote-marked code blocks (monospace/<pre>/whole-div) with the detected language
   --code-language-confidence 0–1 (default 0.2) — minimum confidence for a language tag
   --code-language-exclude    comma-separated languages never tagged (default: markdown)
+  --sql-dialects / --no-sql-dialects   refine sql fences to plsql/tsql/… (default: off — plain sql)
   --debug-source   also save each page's raw OneNote HTML to <pageDir>/_source/<page>.html
   -h, --help       Show this help
 
@@ -59,8 +60,9 @@ form still works; "debugSource" warns to use debug.saveSourceHtmlFiles):
              onConflict ("skip" | "overwrite" | "rename"), dryRun
   "format":  frontmatter, noteNameAsTitle, importYamlProperties,
              linkStyle ("relative" | "wikilinks"), highlightStyle ("mark" | "color"),
-             codeLanguageDetection ("blocks" | "all" | "off"),
-             codeLanguageConfidence (0–1), codeLanguageExclude (string[])
+             codeLanguageDetection ("blocks" | "all" (experimental) | "off"),
+             codeLanguageConfidence (0–1), codeLanguageExclude (string[]),
+             sqlDialects (boolean — sub-dialect tags for sql; default off)
   "debug":   saveSourceHtmlFiles (true/false or 1/0 — also saves raw page HTML)
   "convert": outToSourceParent (boolean — write the .md into the parent folder
              of the source file's folder)
@@ -147,6 +149,7 @@ async function main(): Promise<void> {
   const frontmatter = args.frontmatter ?? config.frontmatter;
   const dryRun = args.dryRun ?? config.dryRun ?? false;
   const debugSource = args.debugSource ?? config.debugSource ?? false;
+  const sqlDialects = args.sqlDialects ?? config.sqlDialects;
 
   if (args.command === "convert") {
     if (!args.source) {
@@ -162,6 +165,7 @@ async function main(): Promise<void> {
       codeLanguageDetection,
       codeLanguageConfidence,
       codeLanguageExclude,
+      sqlDialects,
       log: (m) => console.log(m),
     });
     // --out is a .md file or a directory; then the outToSourceParent toggle,
@@ -186,6 +190,7 @@ async function main(): Promise<void> {
     codeLanguageDetection,
     codeLanguageConfidence,
     codeLanguageExclude,
+    sqlDialects,
     debugSource,
     log: (m: string) => console.log(m),
   };

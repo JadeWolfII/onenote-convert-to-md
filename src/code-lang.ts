@@ -19,11 +19,13 @@ export type CodeLanguageScope = "blocks" | "all" | "off";
 
 export interface CodeLangOptions {
   /**
-   * Where to look for code: "blocks" (default) tags fenced blocks, indented
-   * code runs AND whole plain paragraphs that pass a heuristic pre-filter
-   * (code pasted as normal text); "all" additionally tests every plain
-   * paragraph without the pre-filter (guarded only by the size gate +
-   * confidence — higher false-positive risk); "off" disables detection.
+   * Where to look for code: "blocks" (default) tags only the fenced blocks
+   * the renderer produced from OneNote-marked code (monospace blocks,
+   * `<pre>`) or from whole-div pasted snippets — plain paragraphs are left
+   * alone (in OneNote HTML every line is its own paragraph, so
+   * paragraph-level heuristics misfire); "all" (experimental) additionally
+   * tests every plain paragraph (guarded only by the size gate + confidence —
+   * higher false-positive risk); "off" disables detection.
    */
   scope?: CodeLanguageScope;
   /**
@@ -47,6 +49,13 @@ export interface CodeLangOptions {
    * re-enable.
    */
   exclude?: string[];
+  /**
+   * Refine a detected `sql` fence to a sub-dialect tag (`plsql`, `tsql`, …)
+   * via keyword scoring. Default **false** — plain `sql` is emitted, which
+   * every Markdown renderer highlights (Obsidian does not know the
+   * sub-dialects).
+   */
+  sqlDialects?: boolean;
 }
 
 interface ModelResult {
@@ -226,20 +235,6 @@ function isImageLinkOnly(text: string): boolean {
   return lines.length > 0 && lines.every((l) => line.test(l));
 }
 
-/** Heuristic pre-filter for scope "blocks": does this plain paragraph look code-ish at all? */
-function looksLikeCode(text: string): boolean {
-  if (!bigEnough(text)) return false;
-  // image/link-only blocks (e.g. a run of pasted screenshots) are not code,
-  // even though the brackets look code-ish to the model
-  if (isImageLinkOnly(text)) return false;
-  // structural code tokens: statement terminators, brackets, operators, comments
-  if (/[;{}()]|=>|->|::|\/\/|#![\[\]]/.test(text)) return true;
-  // otherwise keywords alone must appear at least twice — single English
-  // words ("for", "if", "return"…) are not enough
-  const kw = text.match(/\b(?:if|for|while|def|class|function|return|import|export|const|let|var|public|private|SELECT|INSERT|UPDATE|DELETE)\b/gi);
-  return (kw?.length ?? 0) >= 2;
-}
-
 interface Segment {
   kind: "text" | "fence";
   lines: string[];
@@ -313,6 +308,7 @@ async function detectOne(
   content: string,
   confidence: number,
   exclude: Set<string>,
+  sqlDialects: boolean,
 ): Promise<string | null> {
   if (!bigEnough(content)) return null;
   let results: ModelResult[];
@@ -326,6 +322,7 @@ async function detectOne(
   if (top.confidence < confidence) return null;
   if (exclude.has(top.languageId.toLowerCase())) return null;
   if (top.languageId.toLowerCase() === "sql") {
+    if (!sqlDialects) return exclude.has("sql") ? null : "sql";
     const dialect = sqlDialect(content) ?? "sql";
     return exclude.has(dialect) ? null : dialect;
   }
@@ -350,6 +347,7 @@ export async function detectCodeLanguages(
   // useful (and the model confuses image/link-only blocks with Markdown),
   // so "markdown" is excluded by default; override via opts.exclude
   const exclude = new Set((opts.exclude ?? ["markdown"]).map((s) => s.toLowerCase()));
+  const sqlDialects = opts.sqlDialects ?? false;
   const model = await getModel(opts.onWarning);
   if (!model) return md;
 
@@ -389,7 +387,7 @@ export async function detectCodeLanguages(
         continue;
       }
       const content = (seg.content ?? []).join("\n");
-      const tag = await detectOne(model, content, confidence, exclude);
+      const tag = await detectOne(model, content, confidence, exclude, sqlDialects);
       const fence = seg.fenceChar!.repeat(seg.fenceLen!);
       parts.push([fence + (tag ?? ""), ...(seg.content ?? []), fence].join("\n"));
       continue;
@@ -397,98 +395,10 @@ export async function detectCodeLanguages(
     // plain-text segment: split into blocks on blank lines
     const blocks = seg.lines.join("\n").split(/\n{2,}/);
     const rendered: string[] = [];
-    if (scope === "blocks" || scope === "all") {
-      // Scope "blocks": group consecutive code-ish blocks into ONE fence — a
-      // single pasted code blob often contains blank lines and comment-only
-      // separator lines (`--`, `//`, …), which split it into several blocks;
-      // the user pasted one snippet, so it becomes one fenced block. Whole
-      // plain paragraphs are tested through the heuristic pre-filter.
-      // Scope "all": test every plain paragraph individually, no pre-filter
-      // (guarded only by the size gate + confidence — higher false-positive
-      // risk), no run grouping.
-      if (scope === "all") {
-        for (const block of blocks) {
-          const nonEmpty = block.split("\n").filter((l) => l.trim() !== "");
-          if (nonEmpty.length === 0) {
-            rendered.push(block);
-            continue;
-          }
-          const indented = nonEmpty.every((l) => /^(?: {4,}|\t)/.test(l));
-          if (indented && nonEmpty.length >= 2) {
-            const content = rawCodeFromMd(
-              block.split("\n").map((l) => l.replace(/^(?: {4}|\t)/, "")).join("\n"),
-            );
-            const tag = await detectOne(model, content, confidence, exclude);
-            rendered.push(tag ? ["```" + tag, content, "```"].join("\n") : block);
-            continue;
-          }
-          if (isImageLinkOnly(block)) {
-            rendered.push(block); // image/link-only block — never code
-            continue;
-          }
-          const content = rawCodeFromMd(block);
-          const tag = await detectOne(model, content, confidence, exclude);
-          rendered.push(tag ? ["```" + tag, content, "```"].join("\n") : block);
-        }
-        const joinedAll = rendered.join("\n\n");
-        if (joinedAll) parts.push(joinedAll);
-        continue;
-      }
-      /** Single-line block whose text ends with an opening bracket/comma — a dangling code header. */
-      const isDanglingCodeHeader = (b: string): boolean => {
-        const lines = b.split("\n").filter((l) => l.trim() !== "");
-        return lines.length === 1 && /[(,{]$/.test(lines[0].trim());
-      };
-      const kindOf = (b: string): "code" | "comment" | "empty" | "prose" => {
-        const nonEmpty = b.split("\n").filter((l) => l.trim() !== "");
-        if (nonEmpty.length === 0) return "empty";
-        const indented = nonEmpty.every((l) => /^(?: {4,}|\t)/.test(l)) && nonEmpty.length >= 2;
-        if (indented || looksLikeCode(b)) return "code";
-        if (nonEmpty.every((l) => /^\s*(?:-{3,}|--|\/\/|#|;|\/\*|\*|\*\/)\s*$/.test(l))) return "comment";
-        return "prose";
-      };
-      const kinds = blocks.map(kindOf);
-      let i = 0;
-      while (i < blocks.length) {
-        if (kinds[i] !== "code") {
-          rendered.push(blocks[i]);
-          i++;
-          continue;
-        }
-        // A single-line block directly before the run that ends with an
-        // opening bracket or comma is a dangling code header (e.g.
-        // "function convert_from_to_fnc (") — the renderer splits it off
-        // because it is not indented; fold it into the run so the fence
-        // contains the whole snippet.
-        let start = i;
-        if (start > 0 && kinds[start - 1] === "prose" && isDanglingCodeHeader(blocks[start - 1])) {
-          rendered.pop(); // the header was pushed as prose just before
-          start--;
-        }
-        // extend the run over following code/comment/empty blocks; stop at prose
-        let j = start;
-        while (j + 1 < blocks.length && kinds[j + 1] !== "prose") j++;
-        // trailing comment/empty blocks belong to the gap after the run
-        let end = j;
-        while (end > start && kinds[end] !== "code") end--;
-        const run = blocks.slice(start, end + 1);
-        // an absorbed dangling header joins the run with a single newline,
-        // not a blank line
-        let runText = start < i ? blocks[start] + "\n" + blocks.slice(start + 1, end + 1).join("\n\n") : run.join("\n\n");
-        // a fully indented run carries OneNote's visual 4-space indent, not
-        // code indentation — strip one level before fencing
-        const runLines = runText.split("\n").filter((l) => l.trim() !== "");
-        if (runLines.length > 0 && runLines.every((l) => /^(?: {4,}|\t)/.test(l))) {
-          runText = runText.split("\n").map((l) => l.replace(/^(?: {4}|\t)/, "")).join("\n");
-        }
-        const content = rawCodeFromMd(runText);
-        const tag = await detectOne(model, content, confidence, exclude);
-        if (tag) rendered.push(["```" + tag, content, "```"].join("\n"));
-        else rendered.push(...run);
-        for (let k = end + 1; k <= j; k++) rendered.push(blocks[k]);
-        i = j + 1;
-      }
-    } else {
+    if (scope === "all") {
+      // Scope "all" (experimental): test every plain paragraph individually,
+      // no pre-filter (guarded only by the size gate + confidence — higher
+      // false-positive risk).
       for (const block of blocks) {
         const nonEmpty = block.split("\n").filter((l) => l.trim() !== "");
         if (nonEmpty.length === 0) {
@@ -497,26 +407,32 @@ export async function detectCodeLanguages(
         }
         const indented = nonEmpty.every((l) => /^(?: {4,}|\t)/.test(l));
         if (indented && nonEmpty.length >= 2) {
-          // indented code run → fence it and tag it
           const content = rawCodeFromMd(
-            block
-              .split("\n")
-              .map((l) => l.replace(/^(?: {4}|\t)/, ""))
-              .join("\n"),
+            block.split("\n").map((l) => l.replace(/^(?: {4}|\t)/, "")).join("\n"),
           );
-          const tag = await detectOne(model, content, confidence, exclude);
-          if (tag) {
-            rendered.push(["```" + tag, content, "```"].join("\n"));
-            continue;
-          }
-          rendered.push(block);
+          const tag = await detectOne(model, content, confidence, exclude, sqlDialects);
+          rendered.push(tag ? ["```" + tag, content, "```"].join("\n") : block);
           continue;
         }
-        rendered.push(block);
+        if (isImageLinkOnly(block)) {
+          rendered.push(block); // image/link-only block — never code
+          continue;
+        }
+        const content = rawCodeFromMd(block);
+        const tag = await detectOne(model, content, confidence, exclude, sqlDialects);
+        rendered.push(tag ? ["```" + tag, content, "```"].join("\n") : block);
       }
+      const joinedAll = rendered.join("\n\n");
+      if (joinedAll) parts.push(joinedAll);
+      continue;
     }
-    const joined = rendered.join("\n\n");
-    if (joined) parts.push(joined);
+    // Scope "blocks": plain text passes through unchanged. Only fences the
+    // renderer produced from OneNote-marked code (monospace blocks, <pre>)
+    // or whole-div code pastes are tagged (above). Paragraph-level detection
+    // is not applicable: in OneNote HTML every line is its own <p>, so
+    // per-paragraph heuristics misfire (tables, URLs, stray lines). Scope
+    // "all" (experimental) is the mode that tests plain paragraphs.
+    parts.push(seg.lines.join("\n"));
   }
   return parts.join("\n\n");
 }

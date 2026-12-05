@@ -38,7 +38,7 @@ A VS Code extension wrapping the same core ships in `vscode-extension/`
   with notebook+section checkboxes, sign-in, export/dry-run/filter commands
   + title-bar buttons + per-item context actions; `npm run package` builds
   the `.vsix`) — see `docs/vscode_extension.md`
-- `tests/` — `node:test` suite (**160 tests**)
+- `tests/` — `node:test` suite (**159 tests**)
 - `docs/` — human-facing docs: `usage.md` (usage guide), `settings.md`
   (settings file reference), `vscode_extension.md` (extension incl.
   marketplace deploy manual), `setup_entra_app.md`,

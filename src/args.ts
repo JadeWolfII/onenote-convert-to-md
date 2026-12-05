@@ -31,6 +31,8 @@ export interface Args {
   codeLanguageExclude?: string;
   /** Debug mode: save raw OneNote HTML per page to `_source/`. */
   debugSource?: boolean;
+  /** Refine sql fences to sub-dialect tags (from `--sql-dialects`). */
+  sqlDialects?: boolean;
   help?: boolean;
 }
 
@@ -114,6 +116,12 @@ export function parseArgs(argv: string[]): Args {
         break;
       case "--debug-source":
         args.debugSource = true;
+        break;
+      case "--sql-dialects":
+        args.sqlDialects = true;
+        break;
+      case "--no-sql-dialects":
+        args.sqlDialects = false;
         break;
       case "--config":
         args.config = expandHome(next());

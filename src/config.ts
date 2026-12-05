@@ -76,6 +76,12 @@ export interface ConfigFile {
    */
   codeLanguageExclude?: string[];
   /**
+   * Refine detected `sql` code fences to a sub-dialect tag (plsql/tsql/…)
+   * (default: false — plain `sql`, which every renderer incl. Obsidian
+   * highlights).
+   */
+  sqlDialects?: boolean;
+  /**
    * Debug mode: write each page's raw OneNote HTML to
    * `<pageDir>/_source/<pageBase>.html` (default: false). Accepts true/false
    * or 1/0.
@@ -91,7 +97,7 @@ export interface ConfigFile {
 }
 
 const STRING_KEYS = ["notebook", "outDir", "clientId"] as const;
-const BOOLEAN_KEYS = ["frontmatter", "dryRun", "all", "noteNameAsTitle", "importYamlProperties", "outToSourceParent"] as const;
+const BOOLEAN_KEYS = ["frontmatter", "dryRun", "all", "noteNameAsTitle", "importYamlProperties", "outToSourceParent", "sqlDialects"] as const;
 const ENUMS: Record<string, readonly string[]> = {
   linkStyle: ["relative", "wikilinks"],
   highlightStyle: ["mark", "color"],
@@ -125,6 +131,7 @@ const GROUPS: Record<string, { fileKey: string; key: keyof ConfigFile }[]> = {
     { fileKey: "codeLanguageDetection", key: "codeLanguageDetection" },
     { fileKey: "codeLanguageConfidence", key: "codeLanguageConfidence" },
     { fileKey: "codeLanguageExclude", key: "codeLanguageExclude" },
+    { fileKey: "sqlDialects", key: "sqlDialects" },
   ],
   debug: [{ fileKey: "saveSourceHtmlFiles", key: "debugSource" }],
   convert: [{ fileKey: "outToSourceParent", key: "outToSourceParent" }],

@@ -78,9 +78,10 @@ Instead of long flag lists, options can live in a JSON settings file — copy
 | `format.highlightStyle` | `mark` \| `color` | `mark` | highlights as `==text==` or `<mark style="background-color:…">` |
 | `export.onConflict` | `skip` \| `overwrite` \| `rename` | `skip` | what to do when an output file already exists |
 | `export.dryRun` | boolean | `false` | manifest + diff report, writes nothing |
-| `format.codeLanguageDetection` | `blocks` \| `all` \| `off` | `blocks` | tag code blocks with the detected language (```` ```sql ````) |
+| `format.codeLanguageDetection` | `blocks` \| `all` \| `off` | `blocks` | tag OneNote-marked code blocks (monospace/`<pre>`/whole-div pastes) with the detected language (```` ```sql ````); `all` = experimental |
 | `format.codeLanguageConfidence` | number 0–1 | `0.2` | minimum detection confidence for a language tag |
 | `format.codeLanguageExclude` | array of languages | `["markdown"]` | languages never tagged (never `markdown` by default) |
+| `format.sqlDialects` | boolean | `false` | `sql` fences get sub-dialect tags (`plsql`/`tsql`/…); off by default (Obsidian-safe) |
 | `debug.saveSourceHtmlFiles` | boolean or 1/0 | `false` | save raw OneNote HTML per page to `_source/` for debugging |
 | `convert.outToSourceParent` | boolean | `false` | `convert`: write the .md next to `_source/` (the original note's place) |
 
@@ -124,6 +125,8 @@ Mostly limits of what the Graph API serializes into page HTML (details in
   extension's toolchain (see `knowledge/reference/commands.md`)
 
 ## Repository
+
+Release notes: [CHANGELOG.md](CHANGELOG.md).
 
 <https://github.com/JadeWolfII/onenote-convert-to-md>
 
