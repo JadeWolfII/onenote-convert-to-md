@@ -66,18 +66,23 @@ Instead of long flag lists, options can live in a JSON settings file — copy
 
 | Setting | Values | Default | Meaning |
 |---|---|---|---|
-| `notebook` | name or id | — | notebook to export (not needed with `all`) |
-| `outDir` | path | `./onenote-export` | output directory |
-| `clientId` | string | `$ONENOTE_CLIENT_ID` | Entra app registration client id (empty = unset) |
-| `all` | boolean | `false` | export all notebooks (batch) into `<outDir>/<notebook>/` |
-| `sections` | array of ids/names | all | only export these sections |
-| `frontmatter` | boolean | `true` | YAML frontmatter per page |
-| `importYamlProperties` | boolean | `true` | on re-export, keep YAML properties already in the existing file |
-| `noteNameAsTitle` | boolean | `true` | use the note name as the page's `#` title |
-| `linkStyle` | `relative` \| `wikilinks` | `relative` | internal page links → relative `.md` links or `[[Page Title]]` |
-| `highlightStyle` | `mark` \| `color` | `mark` | highlights as `==text==` or `<mark style="background-color:…">` |
-| `onConflict` | `skip` \| `overwrite` \| `rename` | `skip` | what to do when an output file already exists |
-| `dryRun` | boolean | `false` | manifest + diff report, writes nothing |
+| `export.notebook` | name or id | — | notebook to export (not needed with `all`) |
+| `export.outDir` | path | `./onenote-export` | output directory |
+| `auth.clientId` | string | `$ONENOTE_CLIENT_ID` | Entra app registration client id (empty = unset) |
+| `export.all` | boolean | `false` | export all notebooks (batch) into `<outDir>/<notebook>/` |
+| `export.sections` | array of ids/names | all | only export these sections |
+| `format.frontmatter` | boolean | `true` | YAML frontmatter per page |
+| `format.importYamlProperties` | boolean | `true` | on re-export, keep YAML properties already in the existing file |
+| `format.noteNameAsTitle` | boolean | `true` | use the note name as the page's `#` title |
+| `format.linkStyle` | `relative` \| `wikilinks` | `relative` | internal page links → relative `.md` links or `[[Page Title]]` |
+| `format.highlightStyle` | `mark` \| `color` | `mark` | highlights as `==text==` or `<mark style="background-color:…">` |
+| `export.onConflict` | `skip` \| `overwrite` \| `rename` | `skip` | what to do when an output file already exists |
+| `export.dryRun` | boolean | `false` | manifest + diff report, writes nothing |
+| `format.codeLanguageDetection` | `blocks` \| `all` \| `off` | `blocks` | tag code blocks with the detected language (```` ```sql ````) |
+| `format.codeLanguageConfidence` | number 0–1 | `0.2` | minimum detection confidence for a language tag |
+| `format.codeLanguageExclude` | array of languages | `["markdown"]` | languages never tagged (never `markdown` by default) |
+| `debug.saveSourceHtmlFiles` | boolean or 1/0 | `false` | save raw OneNote HTML per page to `_source/` for debugging |
+| `convert.outToSourceParent` | boolean | `false` | `convert`: write the .md next to `_source/` (the original note's place) |
 
 Full reference: [`docs/usage.md`](docs/usage.md) (usage guide),
 [`docs/settings.md`](docs/settings.md) (per-option details).

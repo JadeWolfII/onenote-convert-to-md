@@ -89,3 +89,32 @@ test("--sections / --frontmatter / --no-frontmatter / --link-style / --highlight
   assert.equal(parseArgs(["--frontmatter"]).frontmatter, true);
   assert.equal(parseArgs([]).sections, undefined);
 });
+
+test("code-language flags parse in both forms", () => {
+  const a = parseArgs(["export", "--code-language-detection", "all", "--code-language-confidence", "0.5"]);
+  assert.equal(a.codeLanguageDetection, "all");
+  assert.equal(a.codeLanguageConfidence, "0.5");
+  const b = parseArgs(["export", "--code-language-detection=off", "--code-language-confidence=0.9"]);
+  assert.equal(b.codeLanguageDetection, "off");
+  assert.equal(b.codeLanguageConfidence, "0.9");
+});
+
+test("--code-language-exclude parses in both forms", () => {
+  assert.equal(parseArgs(["--code-language-exclude", "sql,md"]).codeLanguageExclude, "sql,md");
+  assert.equal(parseArgs(["--code-language-exclude=plaintext"]).codeLanguageExclude, "plaintext");
+});
+
+test("--debug-source flag", () => {
+  assert.equal(parseArgs(["export", "--debug-source"]).debugSource, true);
+  assert.equal(parseArgs(["export"]).debugSource, undefined);
+});
+
+test("convert command and --source flag", () => {
+  const args = parseArgs(["convert", "--source", "export/nb/_source/Page.html"]);
+  assert.equal(args.command, "convert");
+  assert.equal(args.source, "export/nb/_source/Page.html");
+  const eq = parseArgs(["convert", "--source=./dump.html", "--out=./out.md"]);
+  assert.equal(eq.command, "convert");
+  assert.equal(eq.source, "./dump.html");
+  assert.equal(eq.out, "./out.md");
+});

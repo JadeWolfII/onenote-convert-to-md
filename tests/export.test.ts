@@ -662,3 +662,72 @@ test("exportNotebooks rejects an unknown notebook and lists available ones", asy
     /Notebook not found: nope\. Available notebooks: Work Notes, Private/,
   );
 });
+
+test("codeLanguageDetection tags a monospace code block in the written page; \"off\" leaves it bare", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-codelang-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+  const codeHtml =
+    `<div style="position:absolute"><p><span style="font-family:Consolas">` +
+    ["SELECT o.OrderID, c.CustomerName FROM Orders o", "JOIN Customers c ON o.CustomerID = c.CustomerID", "WHERE o.OrderDate >= '2026-01-01' ORDER BY o.OrderDate DESC;"].join("\n") +
+    `</span></p></div>`;
+  const api: OneNoteApi = {
+    listNotebooks: async () => [{ id: "nb-1", displayName: "NB" }],
+    listSections: async () => [{ id: "s-1", displayName: "S" }],
+    listSectionGroups: async () => [],
+    listChildSectionGroups: async () => [],
+    listSectionsInGroup: async () => [],
+    listPages: async () => [{ id: "p-1", title: "Code page" }],
+    getPageHtml: async () => codeHtml,
+    fetchResource: async () => {
+      throw new Error("no resources");
+    },
+  };
+
+  const r1 = await exportNotebook(api, { notebook: "nb-1", outDir, codeLanguageDetection: "blocks" });
+  const md1 = await fs.readFile(path.join(r1.notebookDir, "S", "Code page.md"), "utf8");
+  assert.match(md1, /```sql\n/);
+
+  const outDir2 = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-codelang-off-"));
+  t.after(async () => {
+    await fs.rm(outDir2, { recursive: true, force: true });
+  });
+  const r2 = await exportNotebook(api, { notebook: "nb-1", outDir: outDir2, codeLanguageDetection: "off" });
+  const md2 = await fs.readFile(path.join(r2.notebookDir, "S", "Code page.md"), "utf8");
+  assert.match(md2, /```\n/);
+  assert.doesNotMatch(md2, /```sql/);
+});
+
+test("debugSource writes the raw page HTML to _source/<page>.html; dry-run lists it; default omits it", async (t) => {
+  const mkApi = (html: string): OneNoteApi => ({
+    listNotebooks: async () => [{ id: "nb-1", displayName: "NB" }],
+    listSections: async () => [{ id: "s-1", displayName: "S" }],
+    listSectionGroups: async () => [],
+    listChildSectionGroups: async () => [],
+    listSectionsInGroup: async () => [],
+    listPages: async () => [{ id: "p-1", title: "Code page" }],
+    getPageHtml: async () => html,
+    fetchResource: async () => {
+      throw new Error("no resources");
+    },
+  });
+  const rawHtml = '<div style="position:absolute"><p><span style="font-family:Consolas">SELECT 1;</span></p></div>';
+
+  const dir1 = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-src-"));
+  t.after(async () => fs.rm(dir1, { recursive: true, force: true }));
+  const r1 = await exportNotebook(mkApi(rawHtml), { notebook: "nb-1", outDir: dir1, debugSource: true });
+  const srcFile = path.join(r1.notebookDir, "S", "_source", "Code page.html");
+  assert.equal(await fs.readFile(srcFile, "utf8"), rawHtml);
+
+  const dir2 = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-nosrc-"));
+  t.after(async () => fs.rm(dir2, { recursive: true, force: true }));
+  const r2 = await exportNotebook(mkApi(rawHtml), { notebook: "nb-1", outDir: dir2 });
+  await assert.rejects(fs.stat(path.join(r2.notebookDir, "S", "_source")));
+
+  const dir3 = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-srcdry-"));
+  t.after(async () => fs.rm(dir3, { recursive: true, force: true }));
+  const r3 = await exportNotebook(mkApi(rawHtml), { notebook: "nb-1", outDir: dir3, debugSource: true, dryRun: true });
+  assert.ok(r3.manifest!.some((m) => m.kind === "source" && m.file === "S/_source/Code page.html"));
+  await assert.rejects(fs.stat(path.join(dir3, "NB"))); // dry-run writes nothing
+});

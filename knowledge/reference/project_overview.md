@@ -14,7 +14,9 @@ A VS Code extension wrapping the same core ships in `vscode-extension/`
 ## Tech stack
 
 - TypeScript (strict), Node.js 22.18+ (runs `.ts` directly, no build step),
-  zero runtime dependencies, `node:test`, conventional commits
+  one runtime dependency (`@vscode/vscode-languagedetection`, self-contained:
+  tfjs bundled, ~1.8 MB, no transitive deps — first dep, added 2026-12-04 for
+  code-language detection), `node:test`, conventional commits
 - Microsoft Graph API, OAuth device-code flow, `Notes.Read` permission
 
 ## Repository
@@ -29,12 +31,14 @@ A VS Code extension wrapping the same core ships in `vscode-extension/`
   passes; `exportNotebook` + batch `exportNotebooks`; onConflict/dryRun/
   history), `frontmatter.ts` (YAML emit/parse), `config.ts` (settings file),
   `args.ts` (CLI parsing, `--flag=value`, `~` expansion), `sanitize.ts`,
-  `filetype.ts`, `cli.ts` (entry)
+  `filetype.ts`, `code-lang.ts` (ML code-block language detection, async
+  post-pass), `local-convert.ts` (offline single-note convert from a stored
+  `_source/*.html`, no Graph), `cli.ts` (entry: list / export / convert)
 - `vscode-extension/` — VS Code extension wrapping the core (sidebar tree
   with notebook+section checkboxes, sign-in, export/dry-run/filter commands
   + title-bar buttons + per-item context actions; `npm run package` builds
   the `.vsix`) — see `docs/vscode_extension.md`
-- `tests/` — `node:test` suite (**104 tests**)
+- `tests/` — `node:test` suite (**160 tests**)
 - `docs/` — human-facing docs: `usage.md` (usage guide), `settings.md`
   (settings file reference), `vscode_extension.md` (extension incl.
   marketplace deploy manual), `setup_entra_app.md`,

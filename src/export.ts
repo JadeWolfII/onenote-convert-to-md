@@ -28,6 +28,7 @@ import {
   mdLink,
 } from "./html-to-md.ts";
 import { detectExtension, extFromUrl } from "./filetype.ts";
+import { detectCodeLanguages } from "./code-lang.ts";
 import { frontmatterBlock, parseFrontmatter } from "./frontmatter.ts";
 import type { OneNoteApi } from "./graph/client.ts";
 import type { PageMeta, Section, SectionGroup } from "./model.ts";
@@ -81,6 +82,32 @@ export interface ExportOptions {
    * history) without writing anything (default: false).
    */
   dryRun?: boolean;
+  /**
+   * Tag code blocks (fenced blocks and indented runs) with the programming
+   * language via ML detection: "blocks" (default) only identified code,
+   * "all" also inspects plain paragraphs (use a higher confidence then),
+   * "off" disables.
+   */
+  codeLanguageDetection?: "blocks" | "all" | "off";
+  /**
+   * Minimum detection confidence (0–1) for a code block to get a language
+   * tag (default: 0.2 — calibrated for the model spreading probability over
+   * 54 classes; prose measures ≤ ~0.05).
+   */
+  codeLanguageConfidence?: number;
+  /**
+   * Languages never tagged (model ids or fence tags, case-insensitive).
+   * Default ["markdown"] — this tool converts TO Markdown, so a markdown
+   * tag is never useful (and image/link-only blocks get misread as Markdown).
+   */
+  codeLanguageExclude?: string[];
+  /**
+   * Debug mode: also write each page's raw OneNote HTML (the Graph page
+   * content response, unmodified) to `<pageDir>/_source/<pageBase>.html`,
+   * next to `_images/`/`_attachments/` — to inspect the real source when
+   * output looks wrong (default: false).
+   */
+  debugSource?: boolean;
 }
 
 /** Name of the per-notebook export-history file written into the notebook dir. */
@@ -90,7 +117,7 @@ export const HISTORY_FILE = ".onenote-export.json";
 export interface ManifestEntry {
   /** Path relative to the notebook dir, posix separators. */
   file: string;
-  kind: "page" | "image" | "attachment";
+  kind: "page" | "image" | "attachment" | "source";
 }
 
 /** Diff of this export against the previous history file. */
@@ -264,6 +291,7 @@ export async function exportNotebook(
   const notebookDir = path.join(opts.outDir, sanitizeFilename(notebook.displayName));
   const onConflict = opts.onConflict ?? "skip";
   const dryRun = opts.dryRun ?? false;
+  const debugSource = opts.debugSource ?? false;
 
   const dirStates = new Map<string, DirState>();
   const stateFor = (dir: string): DirState => {
@@ -463,6 +491,13 @@ export async function exportNotebook(
     };
     const html = await api.getPageHtml(node.page.id);
 
+    // Debug mode: keep the raw OneNote HTML next to _images/_attachments.
+    if (debugSource) {
+      const sourceDir = path.join(pageDir, "_source");
+      await fs.mkdir(sourceDir, { recursive: true });
+      await fs.writeFile(path.join(sourceDir, `${pageBase}.html`), html, "utf8");
+    }
+
     // Images first, so the converter can rewrite them to local paths.
     // src → markdown path for this page.
     const imagePaths = new Map<string, string>();
@@ -545,6 +580,26 @@ export async function exportNotebook(
       attachmentResolver: (href) => pageState.attachmentPaths.get(href) ?? null,
       highlightStyle: opts.highlightStyle,
     }).trim();
+    // Async post-pass: tag bare code fences with the detected language.
+    // Best-effort: if the detection model cannot load (e.g. bundled
+    // extension without the model files), warn once and keep bare fences.
+    const codeScope = opts.codeLanguageDetection ?? "blocks";
+    if (codeScope !== "off") {
+      let warnedCodeLang = false;
+      body = (
+        await detectCodeLanguages(body, {
+          scope: codeScope,
+          confidence: opts.codeLanguageConfidence,
+          exclude: opts.codeLanguageExclude,
+          onWarning: (m) => {
+            if (!warnedCodeLang) {
+              warnedCodeLang = true;
+              log(`warning: ${m}`);
+            }
+          },
+        })
+      ).trim();
+    }
     // Title: prepend the page (note) name as H1 unless disabled or the body
     // already starts with a heading (OneNote renders the title in the body
     // when shown).
@@ -596,6 +651,9 @@ export async function exportNotebook(
     const collect = async (node: PageNode): Promise<void> => {
       const out = node.out!;
       manifest.push({ file: out.relToNb, kind: "page" });
+      if (debugSource) {
+        manifest.push({ file: `${path.relative(notebookDir, out.pageDir).split(path.sep).join("/")}/_source/${out.pageBase}.html`, kind: "source" });
+      }
       const pageDirRel = path.relative(notebookDir, out.pageDir).split(path.sep).join("/");
       const st = stateFor(out.pageDir);
       let html = "";

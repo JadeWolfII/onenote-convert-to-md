@@ -19,13 +19,36 @@ output shows a summary.
   cp onenote-convert-md.example.json .onenote-convert-md.json
   ```
 
+## File layout — settings are grouped by category
+
+Keys live inside category groups (see the example file):
+
+```json
+{
+  "auth":    { "clientId": "…" },
+  "export":  { "notebook": "…", "all": false, "outDir": "./onenote-export",
+               "sections": [], "onConflict": "skip", "dryRun": false },
+  "format":  { "frontmatter": true, "noteNameAsTitle": true, "importYamlProperties": true,
+               "linkStyle": "relative", "highlightStyle": "mark",
+               "codeLanguageDetection": "blocks", "codeLanguageConfidence": 0.2,
+               "codeLanguageExclude": ["markdown"] },
+  "debug":   { "saveSourceHtmlFiles": false },
+  "convert": { "outToSourceParent": false }
+}
+```
+
+The reference tables below name keys as `group.key`. The old **flat** form
+(keys at the top level, no groups) still works; the renamed
+`"debugSource": …` additionally prints a warning pointing to
+`"debug": { "saveSourceHtmlFiles": … }`.
+
 ## Precedence
 
 ```
 CLI flag  >  settings file  >  environment variable  >  built-in default
 ```
 
-- `clientId` specifically: `--client-id` > `clientId` in the file >
+- `auth.clientId` specifically: `--client-id` > `auth.clientId` in the file >
   `ONENOTE_CLIENT_ID` env var. An empty string (`""`, e.g. copied from the
   example file) counts as *unset*.
 - `--config` itself is only a CLI flag (the file cannot point to itself).
@@ -46,16 +69,20 @@ CLI flag  >  settings file  >  environment variable  >  built-in default
 
 | Flag | Config key | Meaning |
 |---|---|---|
-| `--notebook, -n <name\|id>` | `notebook` | notebook to export (required unless `--all`) |
-| `--out, -o <dir>` | `outDir` | output directory (default `./onenote-export`) |
-| `--client-id <id>` | `clientId` | Entra app registration client id |
-| `--all` | `all` | export **all** notebooks (batch) into `<out>/<notebook>/` |
-| `--dry-run` | `dryRun` | manifest + diff report, write nothing |
-| `--on-conflict <policy>` | `onConflict` | `skip` \| `overwrite` \| `rename` for existing files |
-| `--sections <a,b,c>` | `sections` | comma-separated section names/ids to export (default: all) |
-| `--frontmatter` / `--no-frontmatter` | `frontmatter` | YAML frontmatter per page (default: on) |
-| `--link-style <style>` | `linkStyle` | `relative` \| `wikilinks` |
-| `--highlight-style <style>` | `highlightStyle` | `mark` \| `color` |
+| `--notebook, -n <name\|id>` | `export.notebook` | notebook to export (required unless `--all`) |
+| `--out, -o <dir>` | `export.outDir` | output directory (default `./onenote-export`) |
+| `--client-id <id>` | `auth.clientId` | Entra app registration client id |
+| `--all` | `export.all` | export **all** notebooks (batch) into `<out>/<notebook>/` |
+| `--dry-run` | `export.dryRun` | manifest + diff report, write nothing |
+| `--on-conflict <policy>` | `export.onConflict` | `skip` \| `overwrite` \| `rename` for existing files |
+| `--sections <a,b,c>` | `export.sections` | comma-separated section names/ids to export (default: all) |
+| `--frontmatter` / `--no-frontmatter` | `format.frontmatter` | YAML frontmatter per page (default: on) |
+| `--link-style <style>` | `format.linkStyle` | `relative` \| `wikilinks` |
+| `--highlight-style <style>` | `format.highlightStyle` | `mark` \| `color` |
+| `--code-language-detection <scope>` | `format.codeLanguageDetection` | `blocks` \| `all` \| `off` |
+| `--code-language-confidence <0–1>` | `format.codeLanguageConfidence` | minimum confidence for a language tag (default `0.2`) |
+| `--code-language-exclude <a,b>` | `format.codeLanguageExclude` | comma-separated languages never tagged (default: `markdown`) |
+| `--debug-source` | `debug.saveSourceHtmlFiles` | also save raw OneNote HTML per page to `_source/` (default: off) |
 | `--config <path>` | — | settings file location (a leading `~` is expanded by the CLI) |
 | `-h, --help` | — | usage summary |
 
@@ -67,18 +94,23 @@ accept both `--flag value` and `--flag=value`; via npm always put `--` after
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `notebook` | string | — | notebook name or id to export |
-| `outDir` | string | `./onenote-export` | output directory |
-| `clientId` | string | `$ONENOTE_CLIENT_ID` | Entra app registration client id (empty = unset) |
-| `all` | boolean | `false` | batch: export every notebook |
-| `sections` | string[] | all | only export these sections (ids or display names, case-insensitive; applies inside section groups too) |
-| `frontmatter` | boolean | `true` | write a YAML frontmatter block per page |
-| `importYamlProperties` | boolean | `true` | on re-export, keep YAML properties of the existing file |
-| `noteNameAsTitle` | boolean | `true` | use the note name as the page's `#` title |
-| `linkStyle` | `"relative"` \| `"wikilinks"` | `"relative"` | how internal `onenote:` page links are rewritten |
-| `highlightStyle` | `"mark"` \| `"color"` | `"mark"` | how OneNote highlights are rendered |
-| `onConflict` | `"skip"` \| `"overwrite"` \| `"rename"` | `"skip"` | what to do when an output file already exists |
-| `dryRun` | boolean | `false` | report what would be exported (manifest + diff), write nothing |
+| `export.notebook` | string | — | notebook name or id to export |
+| `export.outDir` | string | `./onenote-export` | output directory |
+| `auth.clientId` | string | `$ONENOTE_CLIENT_ID` | Entra app registration client id (empty = unset) |
+| `export.all` | boolean | `false` | batch: export every notebook |
+| `export.sections` | string[] | all | only export these sections (ids or display names, case-insensitive; applies inside section groups too) |
+| `format.frontmatter` | boolean | `true` | write a YAML frontmatter block per page |
+| `format.importYamlProperties` | boolean | `true` | on re-export, keep YAML properties of the existing file |
+| `format.noteNameAsTitle` | boolean | `true` | use the note name as the page's `#` title |
+| `format.linkStyle` | `"relative"` \| `"wikilinks"` | `"relative"` | how internal `onenote:` page links are rewritten |
+| `format.highlightStyle` | `"mark"` \| `"color"` | `"mark"` | how OneNote highlights are rendered |
+| `export.onConflict` | `"skip"` \| `"overwrite"` \| `"rename"` | `"skip"` | what to do when an output file already exists |
+| `export.dryRun` | boolean | `false` | report what would be exported (manifest + diff), write nothing |
+| `format.codeLanguageDetection` | `"blocks"` \| `"all"` \| `"off"` | `"blocks"` | tag code blocks with the detected language |
+| `format.codeLanguageConfidence` | number 0–1 | `0.2` | minimum detection confidence for a language tag |
+| `format.codeLanguageExclude` | string[] | `["markdown"]` | languages never tagged (model ids or fence tags); `[]` re-enables all |
+| `debug.saveSourceHtmlFiles` | boolean or 1/0 | `false` | save each page's raw OneNote HTML to `<pageDir>/_source/<page>.html` |
+| `convert.outToSourceParent` | boolean | `false` | `convert` only: write the .md into the parent folder of the source file's folder (next to `_source/`) |
 
 ### `frontmatter` (default `true`)
 
@@ -167,6 +199,79 @@ What happens when an output file already exists on disk (re-export):
   point internal links at the new file
 
 Applies to page `.md` files as well as `_images/` / `_attachments/` files.
+
+### `codeLanguageDetection` (default `"blocks"`)
+
+Code pasted into OneNote comes through as `<pre>` blocks or monospace-font
+spans (Consolas etc.); both are rendered as fenced code blocks. In addition, a
+**whole `<div>` whose text as a whole looks like one code snippet** (plain-font
+paste — e.g. a full script in one positioned div with `<br/>` gaps; ≥3 lines,
+≥60% of lines carrying code tokens, no headings/lists/images inside) is
+rendered as a single fence directly, so multi-section pastes are never split.
+This setting adds the **language tag** to the fence (```` ```sql ````,
+```` ```python ````, ```` ```csharp ```` …) using Microsoft's language-detection
+model (the same one VS Code uses, via the `@vscode/vscode-languagedetection`
+package — the project's only runtime dependency):
+
+- `"blocks"` (default) — detect the language for identified code blocks
+  (monospace-font blocks / `<pre>` → fences, indented code runs) **and** for
+  whole plain paragraphs that look code-ish (code pasted as normal text,
+  guarded by a heuristic pre-filter). One pasted code blob stays **one
+  fence**: consecutive code-ish blocks (including blank lines, `---`
+  separators and comment-only lines like `--`) are grouped into a single
+  fenced block, and a following prose paragraph is never absorbed into the
+  run
+- `"all"` — additionally test **every** plain paragraph without the
+  heuristic pre-filter (guarded only by the size gate + confidence) — use a
+  higher `codeLanguageConfidence` here (≥ 0.5 recommended), because prose is
+  the main false-positive risk
+- `"off"` — leave fences bare
+
+One pasted snippet stays **one fence** even when OneNote delivers it as
+several blocks: adjacent untagged fences separated only by blank lines,
+`---` separators or comment-only lines are merged before tagging (fences
+separated by real prose stay separate). The same grouping applies to plain
+paragraphs in `"all"` scope.
+
+When the model answers `sql`, a keyword pass refines the tag to a dialect —
+`plsql` (Oracle: `varchar2`, `:=`, `FUNCTION … RETURN`, `DBMS_*`…), `tsql`
+(SQL Server: `EXEC sp_*`, `DECLARE @x`, `OPENJSON`, `NVARCHAR`…), `psql`,
+`mysql`, `sqlite` — requiring at least two distinct signals so a single stray
+keyword cannot flip the tag; otherwise the fence stays plain `sql`.
+
+### `codeLanguageConfidence` (default `0.2`)
+
+Minimum confidence (0–1) for the model's top candidate to be tagged. The
+model spreads probability over 54 languages, so real code's top-1 typically
+measures 0.25–0.96 while prose stays ≤ ~0.05 — 0.2 is calibrated to keep
+both sides safe in `"blocks"` scope. Snippets below ~3 lines / ~40 chars are
+never tagged (too unreliable to guess).
+
+### `codeLanguageExclude` (default `["markdown"]`)
+
+Languages that never get a tag — matched against both the model's language id
+and the resulting fence tag, case-insensitive. `markdown` is excluded by
+default: this tool converts **to** Markdown, so a `markdown` tag is never
+useful, and the model tends to misread image/link-only blocks
+(`![...](...)` lines) as Markdown. Set `[]` to tag everything.
+
+### `debug.saveSourceHtmlFiles` (default `false`, accepts `1`/`0`)
+
+Debug mode: besides the Markdown, each page's **raw OneNote HTML** (the
+unmodified Graph page-content response) is written to
+`<pageDir>/_source/<page>.html` — next to `_images/` and `_attachments/`.
+Useful to inspect the real source when the exported Markdown looks wrong.
+Dry-run lists the planned `_source/*.html` files in the manifest (kind
+`source`) without writing anything.
+
+### `convert.outToSourceParent` (default `false`) — `convert` only
+
+When `true`, the `convert` command writes `<base>.md` into the **parent
+folder of the source file's folder** — a `_source/<page>.html` therefore
+lands next to `_source/`, i.e. where the original note's .md belongs in a
+full export. Precedence: an explicit `--out` wins over this toggle, the
+toggle wins over `outDir`; without either, the .md goes next to the source
+file.
 
 ### `dryRun` (default `false`)
 

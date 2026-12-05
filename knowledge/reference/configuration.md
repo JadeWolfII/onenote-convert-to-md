@@ -27,17 +27,21 @@ copyable template: `onenote-convert-md.example.json` (repo root).
 | `noteNameAsTitle` | bool | `true` | note name → `#` H1 unless body already has one |
 | `linkStyle` | `relative`\|`wikilinks` | `relative` | onenote: page links → rel .md path / `[[Title]]` |
 | `highlightStyle` | `mark`\|`color` | `mark` | `==text==` / `<mark style="background-color:…">` |
-| `onConflict` | `skip`\|`overwrite`\|`rename` | `skip` | validated; core enforcement = plan #2 step 3 (not yet) |
-| `dryRun` | bool | `false` | validated; core enforcement = plan #2 step 3 (not yet) |
+| `onConflict` | `skip`\|`overwrite`\|`rename` | `skip` | enforced in the write pass (plan #2 step 3, DONE) |
+| `dryRun` | bool | `false` | enforced: manifest + diff, writes nothing (DONE) |
+| `codeLanguageDetection` | `blocks`\|`all`\|`off` | `blocks` | ML language tag on code fences (`src/code-lang.ts`) |
+| `codeLanguageConfidence` | number 0–1 | `0.2` | min confidence for a tag; ≥ 0.5 recommended with `all` |
 
 ## CLI flags
 
 `list` | `export` (default) · `--notebook/-n` · `--out/-o` · `--client-id` ·
-`--all` · `--config` · `-h/--help` (prints key list). Both `--flag value` and
-`--flag=value` forms work (`src/args.ts`); `~` is expanded for `--out` and
-`--config`. Via npm, always `npm start -- <args>` — without `--` npm drops
-the args and the config file is never read (classic "clientId not used"
-symptom).
+`--all` · `--config` · `--dry-run` · `--on-conflict` · `--sections` ·
+`--frontmatter/--no-frontmatter` · `--link-style` · `--highlight-style` ·
+`--code-language-detection` · `--code-language-confidence` · `-h/--help`.
+Both `--flag value` and `--flag=value` forms work (`src/args.ts`); `~` is
+expanded for `--out` and `--config`. Via npm, always `npm start -- <args>` —
+without `--` npm drops the args and the config file is never read (classic
+"clientId not used" symptom).
 
 ## Wiring audit (2026-12-02, verified in code + tests)
 

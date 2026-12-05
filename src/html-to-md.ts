@@ -227,6 +227,8 @@ interface Style {
   color: string | null;
   sub: boolean;
   sup: boolean;
+  /** Monospace font (OneNote's code signal) → inline backticks / code block. */
+  mono: boolean;
 }
 
 /** Parses an inline `style` attribute into lowercase property → value. */
@@ -243,6 +245,8 @@ function cssDecls(css: string): Map<string, string> {
 const DEFAULT_COLORS = new Set(["#000", "#000000", "black", "#222222", "rgb(0,0,0)", "rgb(34,34,34)"]);
 /** Background values that mean "no highlight/box". */
 const DEFAULT_BG = /^(transparent|none|#fff|#ffffff|white|rgb\(255, ?255, ?255\))$/i;
+/** Font families OneNote uses when the user formats text as code. */
+const MONO_FONT = /consolas|courier|menlo|monaco|lucida console|dejavu sans mono|liberation mono|monospace/i;
 
 /** First color token of a background shorthand, or the background-color value. */
 function bgColorOf(decls: Map<string, string>): string {
@@ -255,7 +259,7 @@ function bgColorOf(decls: Map<string, string>): string {
 function styleOf(el: Element): Style {
   const style: Style = {
     bold: false, italic: false, underline: false, strike: false,
-    highlight: null, color: null, sub: false, sup: false,
+    highlight: null, color: null, sub: false, sup: false, mono: false,
   };
   if (el.name === "b" || el.name === "strong") style.bold = true;
   if (el.name === "i" || el.name === "em") style.italic = true;
@@ -263,7 +267,10 @@ function styleOf(el: Element): Style {
   if (el.name === "s" || el.name === "strike" || el.name === "del") style.strike = true;
   if (el.name === "sub") style.sub = true;
   if (el.name === "sup") style.sup = true;
+  if (el.name === "code" || el.name === "tt" || el.name === "pre" || el.name === "kbd" || el.name === "samp")
+    style.mono = true;
   const decls = cssDecls(el.attrs["style"] ?? "");
+  if (MONO_FONT.test(decls.get("font-family") ?? "")) style.mono = true;
   if (/^(bold|[7-9]00)$/i.test(decls.get("font-weight") ?? "")) style.bold = true;
   if (/^italic$/i.test(decls.get("font-style") ?? "")) style.italic = true;
   const deco = decls.get("text-decoration") ?? decls.get("text-decoration-line") ?? "";
@@ -281,6 +288,18 @@ function styleOf(el: Element): Style {
 
 function wrap(text: string, style: Style, highlightStyle: "mark" | "color"): string {
   if (!text.trim()) return text;
+  // Monospace span = code: inline backticks (one per line, so a multi-line
+  // mono run inside a mixed block stays inline-safe). A fully-mono block is
+  // caught earlier by isMonoBlock and rendered as a fenced block.
+  if (style.mono) {
+    return text
+      .split("\n")
+      // inside a code span backslash escapes are literal — undo the
+      // Markdown escaping applied by normalizeText
+      .map((l) => l.replace(/\\([\\`*_[\]])/g, "$1"))
+      .map((l) => (l.trim() ? (l.includes("`") ? `\`\`${l}\`\`` : `\`${l}\``) : l))
+      .join("\n");
+  }
   if (style.strike) text = `~~${text}~~`;
   if (style.sub) text = `<sub>${text}</sub>`;
   if (style.sup) text = `<sup>${text}</sup>`;
@@ -345,6 +364,107 @@ function renderChildren(children: Node[], opts: MdOptions): string {
 function rawText(node: Node): string {
   if (node.type === "text") return node.text;
   return node.children.map(rawText).join("");
+}
+
+/**
+ * Raw text of a code block: like rawText, but <br> elements become real
+ * newlines so pasted code keeps one statement per line.
+ */
+function rawCodeText(node: Node): string {
+  if (node.type === "text") return node.text;
+  if (node.name === "br") return "\n";
+  return node.children.map(rawCodeText).join("");
+}
+
+/**
+ * True when every piece of visible text in a block sits in a monospace
+ * context (Consolas-style font, <code>/<tt>/…) — i.e. the user pasted code
+ * into OneNote. Bare text directly under the block disqualifies it (OneNote
+ * always wraps pasted code in styled spans).
+ */
+function isMonoBlock(el: Element): boolean {
+  let sawText = false;
+  // monoCtx: an ancestor (up to the block root) is already monospace, so
+  // nested unstyled spans still count as code.
+  const walk = (node: Element, monoCtx: boolean): boolean => {
+    const monoHere = monoCtx || styleOf(node).mono;
+    for (const child of node.children) {
+      if (child.type === "text") {
+        if (/\S/.test(child.text)) {
+          // bare text directly under the block root is not code (OneNote
+          // wraps pasted code in styled spans)
+          if (node === el || !monoHere) return false;
+          sawText = true;
+        }
+      } else {
+        if (SKIP.has(child.name)) continue;
+        if (BLOCK.has(child.name) || child.name === "ul" || child.name === "ol" || child.name === "table") {
+          // nested block — only counts if it is itself fully mono
+          if (!isMonoBlock(child)) return false;
+          if (/\S/.test(rawText(child))) sawText = true;
+          continue;
+        }
+        if (!walk(child, monoHere)) return false;
+      }
+    }
+    return true;
+  };
+  return walk(el, false) && sawText;
+}
+
+/** Renders an all-monospace block as a fenced code block (language added later by code-lang). */
+function monoBlockMd(el: Element): string {
+  const code = rawCodeText(el).replace(/\n+$/, "");
+  return `\n\n\`\`\`\n${code}\n\`\`\`\n\n`;
+}
+
+/**
+ * True when a div's raw text as a whole looks like ONE pasted code snippet
+ * (plain-font pastes are not monospace, so isMonoBlock misses them — e.g. a
+ * whole T-SQL script in one positioned div with <br/> section gaps): several
+ * lines, most of them carrying code tokens. Divs with mixed content
+ * (headings, lists, tables, images) are never code divs.
+ */
+function isCodeDiv(el: Element): boolean {
+  if (el.name !== "div") return false;
+  const hasMixedContent = (node: Element): boolean => {
+    for (const c of node.children) {
+      if (c.type === "element") {
+        if (["img", "ul", "ol", "table", "h1", "h2", "h3", "h4", "h5", "h6"].includes(c.name)) return true;
+        if (hasMixedContent(c)) return true;
+      }
+    }
+    return false;
+  };
+  if (hasMixedContent(el)) return false;
+  const lines = rawCodeText(el)
+    .replace(/ /g, " ")
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^\t+/, "").replace(/[ \t]+$/, ""))
+    .filter((l) => l.trim() !== "");
+  if (lines.length < 3 || lines.join("\n").length < 80) return false;
+  // a bare URL line is a link, not code (URLs contain // and : but no real code tokens)
+  const isUrlLine = (l: string) => /^\s*(?:https?:\/\/|www\.)\S*\s*$/.test(l);
+  const codeLine = /[;{}()=]|--|\/\/(?![^\s]*\.[a-z]{2,}\b)|:=|@\w/;
+  const hits = lines.filter((l) => !isUrlLine(l) && codeLine.test(l));
+  const strong = lines.some((l) => !isUrlLine(l) && /[;{]|:=|--|\/\//.test(l));
+  return strong && hits.length / lines.length >= 0.6;
+}
+
+/**
+ * Renders a whole-div code paste as ONE fenced block (language added later
+ * by code-lang). Raw text: links stay literal URLs, &nbsp; becomes a space.
+ */
+function codeDivMd(el: Element): string {
+  const code = rawCodeText(el)
+    .replace(/ /g, " ")
+    .replace(/\r/g, "")
+    .split("\n")
+    .map((l) => l.replace(/^\t+/, ""))
+    .join("\n")
+    .replace(/^\n+/, "")
+    .replace(/\n+$/, "");
+  return `\n\n\`\`\`\n${code}\n\`\`\`\n\n`;
 }
 
 function renderList(el: Element, opts: MdOptions): string {
@@ -515,6 +635,8 @@ function render(node: Node, opts: MdOptions): string {
   // previous block by a horizontal line, even for inline tags.
   const positioned = /position\s*:\s*(absolute|fixed)/i.test(el.attrs["style"] ?? "");
   if (positioned) {
+    if (isMonoBlock(el)) return monoBlockMd(el);
+    if (isCodeDiv(el)) return codeDivMd(el);
     const inner = blockInner(el, opts);
     // A block that contains only attachment cross-links adds nothing — the
     // trailing "## Attachments" section already lists them.
@@ -522,6 +644,8 @@ function render(node: Node, opts: MdOptions): string {
     return `\n\n---\n\n${inner}\n\n`;
   }
   if (BLOCK.has(el.name)) {
+    if (el.name !== "pre" && isMonoBlock(el)) return monoBlockMd(el);
+    if (isCodeDiv(el)) return codeDivMd(el);
     const inner = blockInner(el, opts);
     if (ATTACHMENT_LINK_ONLY.test(inner)) return "";
     // a paragraph with only whitespace/&nbsp; content is an intentional blank

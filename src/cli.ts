@@ -3,25 +3,35 @@
 //
 //   onenote-convert-to-md list
 //   onenote-convert-to-md export --notebook <name|id> --out <dir>
+//   onenote-convert-to-md convert --source <file.html> [--out <file.md|dir>]
 //   onenote-convert-to-md --notebook <name|id> --out <dir>   (export is the default)
 //
 // The Entra app registration client id comes from --client-id or the
 // ONENOTE_CLIENT_ID environment variable (see docs/setup_entra_app.md).
+// The "convert" command works fully offline and needs no client id.
 
+import fs from "node:fs/promises";
+import path from "node:path";
 import { getAccessToken } from "./graph/auth.ts";
 import { GraphClient } from "./graph/client.ts";
 import { exportNotebook, exportNotebooks } from "./export.ts";
+import { convertSourceHtml, resolveConvertOutFile } from "./local-convert.ts";
 import { loadConfigFile, DEFAULT_CONFIG_PATH } from "./config.ts";
 import { parseArgs } from "./args.ts";
 
 const USAGE = `Usage:
   onenote-convert-to-md list
   onenote-convert-to-md export --notebook <name|id> [--out <dir>]
+  onenote-convert-to-md convert --source <file.html> [--out <file.md|dir>]
   onenote-convert-to-md --notebook <name|id> [--out <dir>]   (shorthand for export)
 
 Options (both "--flag value" and "--flag=value" forms work):
   --notebook, -n   Notebook name or id to export (required unless --all)
-  --out, -o        Output directory (default: ./onenote-export; leading ~ expanded)
+  --source         Stored OneNote page HTML file to convert (convert command,
+                   required; e.g. a _source/<page>.html saved with --debug-source)
+  --out, -o        Output directory (default: ./onenote-export; leading ~ expanded).
+                   For convert: a .md file path or a directory; default is
+                   <sourceDir>/<sourceBase>.md next to the source file
   --client-id      Entra app registration client id (or set ONENOTE_CLIENT_ID)
   --all            Export all notebooks (batch)
   --config         Settings file path (default: ${DEFAULT_CONFIG_PATH} in the cwd, if present; leading ~ expanded)
@@ -31,14 +41,29 @@ Options (both "--flag value" and "--flag=value" forms work):
   --frontmatter / --no-frontmatter   YAML frontmatter per page (default: on)
   --link-style     relative (default) | wikilinks — internal page link style
   --highlight-style  mark (default) | color — how highlights are rendered
+  --code-language-detection  blocks (default) | all | off — tag code blocks and plain code paragraphs with the detected language
+  --code-language-confidence 0–1 (default 0.2) — minimum confidence for a language tag
+  --code-language-exclude    comma-separated languages never tagged (default: markdown)
+  --debug-source   also save each page's raw OneNote HTML to <pageDir>/_source/<page>.html
   -h, --help       Show this help
 
+The "convert" command converts ONE stored source file locally (no Graph call,
+no sign-in; images/attachments keep their original src/href) and reuses the
+--frontmatter, --highlight-style and --code-language-* options.
+
 Settings file (JSON) — see onenote-convert-md.example.json; CLI flags override
-it, built-in defaults apply last. Recognized keys:
-  notebook, outDir, clientId, all, sections, frontmatter, importYamlProperties,
-  noteNameAsTitle, linkStyle ("relative" | "wikilinks"),
-  highlightStyle ("mark" | "color"), onConflict ("skip" | "overwrite" | "rename"),
-  dryRun
+it, built-in defaults apply last. Keys are grouped by category (the old flat
+form still works; "debugSource" warns to use debug.saveSourceHtmlFiles):
+  "auth":    clientId
+  "export":  notebook, outDir, all, sections (string[]),
+             onConflict ("skip" | "overwrite" | "rename"), dryRun
+  "format":  frontmatter, noteNameAsTitle, importYamlProperties,
+             linkStyle ("relative" | "wikilinks"), highlightStyle ("mark" | "color"),
+             codeLanguageDetection ("blocks" | "all" | "off"),
+             codeLanguageConfidence (0–1), codeLanguageExclude (string[])
+  "debug":   saveSourceHtmlFiles (true/false or 1/0 — also saves raw page HTML)
+  "convert": outToSourceParent (boolean — write the .md into the parent folder
+             of the source file's folder)
 
 Setup: see docs/setup_entra_app.md for how to create the app registration.`;
 
@@ -54,7 +79,8 @@ async function main(): Promise<void> {
   const clientId = args.clientId ?? (config.clientId || undefined) ?? process.env.ONENOTE_CLIENT_ID;
   const out = args.out ?? config.outDir ?? "./onenote-export";
   const notebook = args.notebook ?? config.notebook;
-  if (!clientId) {
+  // The convert command works offline from a stored source file — no client id.
+  if (args.command !== "convert" && !clientId) {
     throw new Error(
       "Missing client id: pass --client-id or set ONENOTE_CLIENT_ID " +
         "(see docs/setup_entra_app.md for how to create the app registration).",
@@ -63,7 +89,9 @@ async function main(): Promise<void> {
 
   const client = new GraphClient(
     () =>
-      getAccessToken(clientId, (info) => {
+      // clientId is guaranteed set here: the check above throws for every
+      // command except "convert", which never uses the client.
+      getAccessToken(clientId as string, (info) => {
         console.log(
           info.message ??
             `To sign in, open ${info.verificationUri} and enter code ${info.userCode}`,
@@ -100,9 +128,50 @@ async function main(): Promise<void> {
   const onConflict = enumArg(args.onConflict ?? config.onConflict, ["skip", "overwrite", "rename"], "--on-conflict");
   const linkStyle = enumArg(args.linkStyle ?? config.linkStyle, ["relative", "wikilinks"], "--link-style");
   const highlightStyle = enumArg(args.highlightStyle ?? config.highlightStyle, ["mark", "color"], "--highlight-style");
+  const codeLanguageDetection = enumArg(
+    args.codeLanguageDetection ?? config.codeLanguageDetection,
+    ["blocks", "all", "off"],
+    "--code-language-detection",
+  );
+  const confRaw = args.codeLanguageConfidence ?? config.codeLanguageConfidence?.toString();
+  let codeLanguageConfidence: number | undefined;
+  if (confRaw !== undefined) {
+    codeLanguageConfidence = Number(confRaw);
+    if (!Number.isFinite(codeLanguageConfidence) || codeLanguageConfidence < 0 || codeLanguageConfidence > 1) {
+      throw new Error(`Invalid --code-language-confidence "${confRaw}": expected a number between 0 and 1`);
+    }
+  }
+  const codeLanguageExclude =
+    args.codeLanguageExclude?.split(",").map((s) => s.trim()).filter(Boolean) ?? config.codeLanguageExclude;
   const sections = args.sections?.split(",").map((s) => s.trim()).filter(Boolean) ?? config.sections;
   const frontmatter = args.frontmatter ?? config.frontmatter;
   const dryRun = args.dryRun ?? config.dryRun ?? false;
+  const debugSource = args.debugSource ?? config.debugSource ?? false;
+
+  if (args.command === "convert") {
+    if (!args.source) {
+      throw new Error("Missing --source <file.html> for the convert command.");
+    }
+    const srcFile = args.source;
+    const base = path.basename(srcFile, path.extname(srcFile));
+    const html = await fs.readFile(srcFile, "utf8");
+    const md = await convertSourceHtml(html, {
+      title: base,
+      frontmatter,
+      highlightStyle,
+      codeLanguageDetection,
+      codeLanguageConfidence,
+      codeLanguageExclude,
+      log: (m) => console.log(m),
+    });
+    // --out is a .md file or a directory; then the outToSourceParent toggle,
+    // then outDir from the settings file; default: next to the source file.
+    const outFile = resolveConvertOutFile(srcFile, args.out ?? (config.outToSourceParent ? undefined : config.outDir), config.outToSourceParent ?? false);
+    await fs.mkdir(path.dirname(outFile), { recursive: true });
+    await fs.writeFile(outFile, md + "\n", "utf8");
+    console.log(`Done: converted ${srcFile} → ${outFile}`);
+    return;
+  }
 
   const exportOpts = {
     outDir: out,
@@ -114,6 +183,10 @@ async function main(): Promise<void> {
     importYamlProperties: config.importYamlProperties,
     onConflict,
     dryRun,
+    codeLanguageDetection,
+    codeLanguageConfidence,
+    codeLanguageExclude,
+    debugSource,
     log: (m: string) => console.log(m),
   };
 

@@ -1,14 +1,29 @@
 {
-  "notebook": "Work",
-  "outDir": "./onenote-export",
-  "clientId": "",
-  "all": false,
-  "sections": [],
-  "frontmatter": true,
-  "importYamlProperties": true,
-  "noteNameAsTitle": true,
-  "linkStyle": "relative",
-  "highlightStyle": "mark",
-  "onConflict": "skip",
-  "dryRun": false
+  "auth": {
+    "clientId": ""
+  },
+  "export": {
+    "notebook": "Work",
+    "outDir": "./onenote-export",
+    "all": false,
+    "sections": [],
+    "onConflict": "skip",
+    "dryRun": false
+  },
+  "format": {
+    "frontmatter": true,
+    "importYamlProperties": true,
+    "noteNameAsTitle": true,
+    "linkStyle": "relative",
+    "highlightStyle": "mark",
+    "codeLanguageDetection": "blocks",
+    "codeLanguageConfidence": 0.2,
+    "codeLanguageExclude": ["markdown"]
+  },
+  "debug": {
+    "saveSourceHtmlFiles": false
+  },
+  "convert": {
+    "outToSourceParent": false
+  }
 }

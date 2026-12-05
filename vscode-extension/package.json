@@ -2,7 +2,7 @@
   "name": "onenote-convert-to-md",
   "displayName": "OneNote to Markdown",
   "description": "Export OneNote notebooks to a Markdown file tree — sidebar notebook/section picker with checkboxes, sign-in, export with progress.",
-  "version": "0.1.1",
+  "version": "0.1.3",
   "private": true,
   "license": "MIT",
   "publisher": "JadeWolfII",

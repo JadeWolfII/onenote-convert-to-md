@@ -42,3 +42,7 @@ Instructions the agent follows when the skill is loaded...
   document in README/reference/journal
 - `implement-plan-step/` — work on a ROADMAP plan step: implement + test +
   verify, then update plan doc, ROADMAP and journal in the same session
+- `offline-convert-debugging/` — user reports a wrong conversion and a
+  `_source/<page>.html` dump exists: reproduce offline with the `convert`
+  command, diagnose from the stored HTML, fix + regression-test on the saved
+  sources, refresh the note in place

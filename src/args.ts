@@ -10,8 +10,10 @@ import os from "node:os";
 import path from "node:path";
 
 export interface Args {
-  command: "list" | "export";
+  command: "list" | "export" | "convert";
   notebook?: string;
+  /** Local convert: stored OneNote page HTML file to convert (from `--source`). */
+  source?: string;
   out?: string;
   clientId?: string;
   all?: boolean;
@@ -23,6 +25,12 @@ export interface Args {
   frontmatter?: boolean;
   linkStyle?: string;
   highlightStyle?: string;
+  codeLanguageDetection?: string;
+  codeLanguageConfidence?: string;
+  /** Comma-separated languages never tagged (from `--code-language-exclude a,b`). */
+  codeLanguageExclude?: string;
+  /** Debug mode: save raw OneNote HTML per page to `_source/`. */
+  debugSource?: boolean;
   help?: boolean;
 }
 
@@ -34,10 +42,10 @@ export function expandHome(p: string): string {
 }
 
 export function parseArgs(argv: string[]): Args {
-  let command: "list" | "export" = "export";
+  let command: "list" | "export" | "convert" = "export";
   const rest = [...argv];
-  if (rest[0] === "list" || rest[0] === "export") {
-    command = rest.shift() as "list" | "export";
+  if (rest[0] === "list" || rest[0] === "export" || rest[0] === "convert") {
+    command = rest.shift() as "list" | "export" | "convert";
   }
   const args: Args = { command };
   for (let i = 0; i < rest.length; i++) {
@@ -65,6 +73,9 @@ export function parseArgs(argv: string[]): Args {
       case "-o":
         args.out = expandHome(next());
         break;
+      case "--source":
+        args.source = expandHome(next());
+        break;
       case "--client-id":
         args.clientId = next();
         break;
@@ -91,6 +102,18 @@ export function parseArgs(argv: string[]): Args {
         break;
       case "--highlight-style":
         args.highlightStyle = next();
+        break;
+      case "--code-language-detection":
+        args.codeLanguageDetection = next();
+        break;
+      case "--code-language-confidence":
+        args.codeLanguageConfidence = next();
+        break;
+      case "--code-language-exclude":
+        args.codeLanguageExclude = next();
+        break;
+      case "--debug-source":
+        args.debugSource = true;
         break;
       case "--config":
         args.config = expandHome(next());

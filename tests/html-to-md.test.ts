@@ -431,3 +431,62 @@ test("highlightStyle \"color\" keeps the highlight color as <mark style=...>", (
     '<span style="color:#ff0000"><mark style="background-color:#FFFF00">x</mark></span>',
   );
 });
+
+test("monospace font span renders inline as code (backticks)", () => {
+  assert.equal(
+    htmlToMd(`<p><span>Call </span><span style="font-family:Consolas">get_items(a, b)</span><span> now.</span></p>`),
+    "Call `get_items(a, b)` now.",
+  );
+  // other mono families count too
+  assert.equal(
+    htmlToMd(`<p><span>Set </span><span style="font-family:'Courier New',monospace">x = 1</span></p>`),
+    "Set `x = 1`",
+  );
+});
+
+test("an all-monospace block becomes a fenced code block", () => {
+  const md = htmlToMd(
+    `<div style="position:absolute;top:0;left:0"><p><span style="font-family:Consolas">SELECT * FROM Orders\nWHERE Status = 1;</span></p></div>`,
+  );
+  assert.equal(md, "```\nSELECT * FROM Orders\nWHERE Status = 1;\n```");
+});
+
+test("a mixed block keeps the mono span inline, the rest plain", () => {
+  const md = htmlToMd(
+    `<div style="position:absolute"><p><span>Normal </span><span style="font-family:Consolas">code()</span><span> text.</span></p></div>`,
+  );
+  assert.equal(md, "Normal `code()` text.");
+});
+
+test("non-monospace font is not code", () => {
+  const md = htmlToMd(
+    `<div style="position:absolute"><p><span style="font-family:Calibri">SELECT 1;</span></p></div>`,
+  );
+  assert.equal(md, "SELECT 1;");
+});
+
+test("a whole plain-font div that is one pasted code snippet becomes ONE fence", () => {
+  const html = `<div style="position:absolute;left:48px;top:115px;width:624px">\r\n\t\t<p style="margin-top:0pt;margin-bottom:0pt">Declare @Object as Int;</p>\r\n\t\t<p style="margin-top:0pt;margin-bottom:0pt">Declare @ResponseText as NVARCHAR(4000);</p>\r\n\t\t<br />\r\n\t\t<p style="margin-top:0pt;margin-bottom:0pt">-- login</p>\r\n\t\t<br />\r\n\t\t<p style="margin-top:0pt;margin-bottom:0pt">EXEC sp_OACreate 'WinHttp.WinHttpRequest.5.1', @Object OUT;</p>\r\n\t\t<p style="margin-top:0pt;margin-bottom:0pt">EXEC sp_OAMethod @Object, 'send', null, @requestBody</p>\r\n\t\t<p style="margin-top:0pt;margin-bottom:0pt">EXEC sp_OAGetProperty @Object,'responseText', @ResponseText OUT</p>\r\n\t</div>`;
+  const md = htmlToMd(html);
+  const fences = md.match(/^```$/gm) ?? [];
+  assert.equal(fences.length, 2, `expected exactly one fence:\n${md}`);
+  assert.match(md, /```\nDeclare @Object as Int;\nDeclare @ResponseText as NVARCHAR\(4000\);\n\n-- login\n\nEXEC sp_OACreate/);
+});
+
+test("a prose div is not fenced; a div with an image is not fenced", () => {
+  const prose = htmlToMd(
+    `<div style="position:absolute"><p>In the meeting we discussed the roadmap.</p><p>The team agreed on the next steps.</p><p>We will communicate changes in advance.</p></div>`,
+  );
+  assert.doesNotMatch(prose, /```/);
+  const withImg = htmlToMd(
+    `<div style="position:absolute"><p>Declare @Object as Int;</p><p>EXEC sp_OACreate 'x', @Object OUT;</p><p>EXEC sp_OAMethod @Object, 'send', null, @b</p><img src="https://graph.example/r1/$value" alt="shot"/></div>`,
+  );
+  assert.doesNotMatch(withImg, /```/);
+});
+
+test("code div keeps link text raw (no markdown link markup inside the fence)", () => {
+  const html = `<div style="position:absolute">\r\n\t\t<p>EXEC sp_OAMethod @Object, 'Open', NULL, 'POST',  '<a href="http://example.com/svc">http://example.com/svc</a>', 'false'</p>\r\n\t\t<p>EXEC sp_OAMethod @Object, 'send', null, @requestBody;</p>\r\n\t\t<p>EXEC sp_OAGetProperty @Object,'responseText', @ResponseText OUT</p>\r\n\t</div>`;
+  const md = htmlToMd(html);
+  assert.match(md, /```\nEXEC sp_OAMethod @Object, 'Open', NULL, 'POST',  'http:\/\/example\.com\/svc', 'false'/);
+  assert.doesNotMatch(md, /\]\(http/);
+});
