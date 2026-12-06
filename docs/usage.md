@@ -63,7 +63,7 @@ environment variable; a settings-file `clientId` also works (see below).
 | `--frontmatter` / `--no-frontmatter` | YAML frontmatter per page (default: on) |
 | `--link-style <style>` | `relative` (default) / `wikilinks` — internal page link style |
 | `--highlight-style <style>` | `mark` (default) / `color` — highlight rendering |
-| `--code-language-detection <scope>` | `blocks` (default) / `all` (experimental) / `off` — tag OneNote-marked code blocks (monospace/`<pre>`/whole-div) with the detected language |
+| `--code-language-detection <scope>` | `divs` (default) / `blocks` / `all` (experimental) / `off` — tag code with the detected language (divs: marked code + whole plain-text divs; blocks: marked code fences only) |
 | `--code-language-confidence <0–1>` | minimum confidence for a language tag (default: `0.2`) |
 | `--code-language-exclude <a,b>` | comma-separated languages never tagged (default: `markdown`) |
 | `--sql-dialects` / `--no-sql-dialects` | refine `sql` fences to `plsql`/`tsql`/… (default: off) |
@@ -148,7 +148,7 @@ cp onenote-convert-md.example.json .onenote-convert-md.json   # then edit
 | `format.highlightStyle` | `"mark"` \| `"color"` | `"mark"` | `--highlight-style` | highlights as `==text==`, or keep the color as `<mark style="background-color:…">` |
 | `export.onConflict` | `"skip"` \| `"overwrite"` \| `"rename"` | `"skip"` | `--on-conflict` | what to do when an output file already exists (pages, images, attachments) |
 | `export.dryRun` | boolean | `false` | `--dry-run` | manifest + diff report, writes nothing |
-| `format.codeLanguageDetection` | `"blocks"` \| `"all"` \| `"off"` | `"blocks"` | `--code-language-detection` | language tag on renderer-identified code fences (monospace/`<pre>`/whole-div pastes, ```` ```sql ````) via ML detection; `"all"` = experimental, not recommended |
+| `format.codeLanguageDetection` | `"divs"` \| `"blocks"` \| `"all"` \| `"off"` | `"divs"` | `--code-language-detection` | language tag on code via ML detection — renderer-identified fences (monospace/`<pre>`) plus whole plain-text divs in `"divs"` (```` ```sql ````); `"all"` = experimental, not recommended |
 | `format.codeLanguageConfidence` | number 0–1 | `0.2` | `--code-language-confidence` | minimum detection confidence; use ≥ 0.5 with scope `all` |
 | `format.codeLanguageExclude` | string[] | `["markdown"]` | `--code-language-exclude` | languages never tagged (default excludes `markdown` — the tool outputs Markdown; `[]` re-enables) |
 | `format.sqlDialects` | boolean | `false` | `--sql-dialects` / `--no-sql-dialects` | `sql` fences get a sub-dialect tag (`plsql`/`tsql`/…); off by default (Obsidian highlights only plain `sql`) |

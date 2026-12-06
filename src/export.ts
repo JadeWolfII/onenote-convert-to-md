@@ -28,7 +28,7 @@ import {
   mdLink,
 } from "./html-to-md.ts";
 import { detectExtension, extFromUrl } from "./filetype.ts";
-import { detectCodeLanguages } from "./code-lang.ts";
+import { detectCodeLanguages, tidyProseEntities } from "./code-lang.ts";
 import { frontmatterBlock, parseFrontmatter } from "./frontmatter.ts";
 import type { OneNoteApi } from "./graph/client.ts";
 import type { PageMeta, Section, SectionGroup } from "./model.ts";
@@ -84,12 +84,13 @@ export interface ExportOptions {
   dryRun?: boolean;
   /**
    * Tag code blocks with the programming language via ML detection:
-   * "blocks" (default) tags only renderer-identified code (OneNote-marked
-   * monospace/`<pre>` blocks and whole-div pasted snippets), "all"
+   * "divs" (default) tags renderer-identified code (OneNote-marked
+   * monospace/`<pre>` blocks) plus whole plain-text divs tested as one
+   * snippet each, "blocks" tags only the renderer-identified fences, "all"
    * (experimental) also inspects every plain paragraph (use a higher
    * confidence then), "off" disables.
    */
-  codeLanguageDetection?: "blocks" | "all" | "off";
+  codeLanguageDetection?: "divs" | "blocks" | "all" | "off";
   /**
    * Minimum detection confidence (0–1) for a code block to get a language
    * tag (default: 0.2 — calibrated for the model spreading probability over
@@ -590,7 +591,7 @@ export async function exportNotebook(
     // Async post-pass: tag bare code fences with the detected language.
     // Best-effort: if the detection model cannot load (e.g. bundled
     // extension without the model files), warn once and keep bare fences.
-    const codeScope = opts.codeLanguageDetection ?? "blocks";
+    const codeScope = opts.codeLanguageDetection ?? "divs";
     if (codeScope !== "off") {
       let warnedCodeLang = false;
       body = (
@@ -608,6 +609,9 @@ export async function exportNotebook(
         })
       ).trim();
     }
+    // Prose whitespace entities: single &nbsp; → plain space (runs stay —
+    // alignment/indent markers); fences keep real spaces via rawCodeFromMd.
+    body = tidyProseEntities(body);
     // Title: prepend the page (note) name as H1 unless disabled or the body
     // already starts with a heading (OneNote renders the title in the body
     // when shown).

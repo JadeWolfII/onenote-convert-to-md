@@ -29,7 +29,7 @@ copyable template: `onenote-convert-md.example.json` (repo root).
 | `highlightStyle` | `mark`\|`color` | `mark` | `==text==` / `<mark style="background-color:…">` |
 | `onConflict` | `skip`\|`overwrite`\|`rename` | `skip` | enforced in the write pass (plan #2 step 3, DONE) |
 | `dryRun` | bool | `false` | enforced: manifest + diff, writes nothing (DONE) |
-| `codeLanguageDetection` | `blocks`\|`all`\|`off` | `blocks` | ML language tag on code fences (`src/code-lang.ts`) |
+| `codeLanguageDetection` | `divs`\|`blocks`\|`all`\|`off` | `divs` | ML language tag on code fences + whole plain-text divs (`src/code-lang.ts`) |
 | `codeLanguageConfidence` | number 0–1 | `0.2` | min confidence for a tag; ≥ 0.5 recommended with `all` |
 
 ## CLI flags

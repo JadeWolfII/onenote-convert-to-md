@@ -418,55 +418,6 @@ function monoBlockMd(el: Element): string {
   return `\n\n\`\`\`\n${code}\n\`\`\`\n\n`;
 }
 
-/**
- * True when a div's raw text as a whole looks like ONE pasted code snippet
- * (plain-font pastes are not monospace, so isMonoBlock misses them — e.g. a
- * whole T-SQL script in one positioned div with <br/> section gaps): several
- * lines, most of them carrying code tokens. Divs with mixed content
- * (headings, lists, tables, images) are never code divs.
- */
-function isCodeDiv(el: Element): boolean {
-  if (el.name !== "div") return false;
-  const hasMixedContent = (node: Element): boolean => {
-    for (const c of node.children) {
-      if (c.type === "element") {
-        if (["img", "ul", "ol", "table", "h1", "h2", "h3", "h4", "h5", "h6"].includes(c.name)) return true;
-        if (hasMixedContent(c)) return true;
-      }
-    }
-    return false;
-  };
-  if (hasMixedContent(el)) return false;
-  const lines = rawCodeText(el)
-    .replace(/ /g, " ")
-    .split(/\r?\n/)
-    .map((l) => l.replace(/^\t+/, "").replace(/[ \t]+$/, ""))
-    .filter((l) => l.trim() !== "");
-  if (lines.length < 3 || lines.join("\n").length < 80) return false;
-  // a bare URL line is a link, not code (URLs contain // and : but no real code tokens)
-  const isUrlLine = (l: string) => /^\s*(?:https?:\/\/|www\.)\S*\s*$/.test(l);
-  const codeLine = /[;{}()=]|--|\/\/(?![^\s]*\.[a-z]{2,}\b)|:=|@\w/;
-  const hits = lines.filter((l) => !isUrlLine(l) && codeLine.test(l));
-  const strong = lines.some((l) => !isUrlLine(l) && /[;{]|:=|--|\/\//.test(l));
-  return strong && hits.length / lines.length >= 0.6;
-}
-
-/**
- * Renders a whole-div code paste as ONE fenced block (language added later
- * by code-lang). Raw text: links stay literal URLs, &nbsp; becomes a space.
- */
-function codeDivMd(el: Element): string {
-  const code = rawCodeText(el)
-    .replace(/ /g, " ")
-    .replace(/\r/g, "")
-    .split("\n")
-    .map((l) => l.replace(/^\t+/, ""))
-    .join("\n")
-    .replace(/^\n+/, "")
-    .replace(/\n+$/, "");
-  return `\n\n\`\`\`\n${code}\n\`\`\`\n\n`;
-}
-
 function renderList(el: Element, opts: MdOptions): string {
   const ordered = el.name === "ol";
   const startAttr = parseInt(el.attrs["start"] ?? "1", 10);
@@ -636,7 +587,6 @@ function render(node: Node, opts: MdOptions): string {
   const positioned = /position\s*:\s*(absolute|fixed)/i.test(el.attrs["style"] ?? "");
   if (positioned) {
     if (isMonoBlock(el)) return monoBlockMd(el);
-    if (isCodeDiv(el)) return codeDivMd(el);
     const inner = blockInner(el, opts);
     // A block that contains only attachment cross-links adds nothing — the
     // trailing "## Attachments" section already lists them.
@@ -645,7 +595,6 @@ function render(node: Node, opts: MdOptions): string {
   }
   if (BLOCK.has(el.name)) {
     if (el.name !== "pre" && isMonoBlock(el)) return monoBlockMd(el);
-    if (isCodeDiv(el)) return codeDivMd(el);
     const inner = blockInner(el, opts);
     if (ATTACHMENT_LINK_ONLY.test(inner)) return "";
     // a paragraph with only whitespace/&nbsp; content is an intentional blank

@@ -10,7 +10,7 @@
 
 import path from "node:path";
 import { extractTags, htmlToMd } from "./html-to-md.ts";
-import { detectCodeLanguages } from "./code-lang.ts";
+import { detectCodeLanguages, tidyProseEntities } from "./code-lang.ts";
 import { frontmatterBlock } from "./frontmatter.ts";
 
 /**
@@ -51,11 +51,12 @@ export interface LocalConvertOptions {
   /** How to render OneNote highlights: "mark" (default) | "color". */
   highlightStyle?: "mark" | "color";
   /**
-   * Tag code blocks with the detected language: "blocks" (default) tags only
-   * renderer-identified code (marked/whole-div) | "all" (experimental, also
+   * Tag code blocks with the detected language: "divs" (default) tags
+   * renderer-identified code (marked monospace/`<pre>`) plus whole
+   * plain-text divs | "blocks" (fences only) | "all" (experimental, also
    * plain paragraphs) | "off" — same semantics as in the Graph export.
    */
-  codeLanguageDetection?: "blocks" | "all" | "off";
+  codeLanguageDetection?: "divs" | "blocks" | "all" | "off";
   /** Minimum detection confidence (0–1) for a language tag. */
   codeLanguageConfidence?: number;
   /** Languages never tagged (default ["markdown"]). */
@@ -83,7 +84,7 @@ export async function convertSourceHtml(
   }).trim();
   // Async post-pass: tag bare code fences with the detected language
   // (warn-once if the detection model cannot load).
-  const codeScope = opts.codeLanguageDetection ?? "blocks";
+  const codeScope = opts.codeLanguageDetection ?? "divs";
   if (codeScope !== "off") {
     let warnedCodeLang = false;
     body = (
@@ -101,6 +102,7 @@ export async function convertSourceHtml(
       })
     ).trim();
   }
+  body = tidyProseEntities(body);
   // Title: prepend the note name as H1 unless the body already starts with one.
   if (!body.startsWith("# ")) {
     body = `# ${opts.title}` + (body ? `\n\n${body}` : "");

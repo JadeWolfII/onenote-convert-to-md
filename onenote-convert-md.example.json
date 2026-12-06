@@ -16,7 +16,7 @@
     "noteNameAsTitle": true,
     "linkStyle": "relative",
     "highlightStyle": "mark",
-    "codeLanguageDetection": "blocks",
+    "codeLanguageDetection": "divs",
     "codeLanguageConfidence": 0.2,
     "codeLanguageExclude": ["markdown"],
     "sqlDialects": false

@@ -15,17 +15,20 @@
 // python 0.28, sql 0.27, json 0.26) while English prose stays ≤ ~0.05.
 // Default threshold is therefore 0.2; use ≥ 0.5 when scope is "all".
 
-export type CodeLanguageScope = "blocks" | "all" | "off";
+export type CodeLanguageScope = "divs" | "blocks" | "all" | "off";
 
 export interface CodeLangOptions {
   /**
-   * Where to look for code: "blocks" (default) tags only the fenced blocks
-   * the renderer produced from OneNote-marked code (monospace blocks,
-   * `<pre>`) or from whole-div pasted snippets — plain paragraphs are left
-   * alone (in OneNote HTML every line is its own paragraph, so
-   * paragraph-level heuristics misfire); "all" (experimental) additionally
-   * tests every plain paragraph (guarded only by the size gate + confidence —
-   * higher false-positive risk); "off" disables detection.
+   * Where to look for code: "divs" (default) tags the fenced blocks the
+   * renderer produced from OneNote-marked code (monospace blocks, `<pre>`)
+   * and additionally tests each plain-text segment (one positioned div in
+   * the source HTML) as a single snippet — plain-font pasted code stays
+   * unmarked in OneNote, so the model is the only reliable signal; text
+   * segments directly adjacent to a fence are skipped (the user already
+   * marked code there — the rest of that div is prose); "blocks" tags only
+   * the fences; "all" (experimental) additionally tests every plain
+   * paragraph split on blank lines (guarded only by the size gate +
+   * confidence — higher false-positive risk); "off" disables detection.
    */
   scope?: CodeLanguageScope;
   /**
@@ -222,17 +225,47 @@ function bigEnough(content: string): boolean {
  * raw text).
  */
 function rawCodeFromMd(text: string): string {
-  return text.replace(/&nbsp;/g, " ").replace(/\\([\\`*_[\]])/g, "$1");
+  return text
+    .replace(/&nbsp;/g, " ")
+    .replace(/\uFFFC/g, " ") // inline-object placeholder glyph → plain space in code
+    .replace(/\\([\\`*_[\]])/g, "$1");
+}
+
+/**
+ * Tidies renderer whitespace entities in prose: a single `&nbsp;` becomes a
+ * plain space, but runs of `&nbsp;` stay — they are alignment padding or
+ * list-indent markers, and plain spaces there would collapse or turn the line
+ * into an indented code block. Fenced code is left alone (rawCodeFromMd already
+ * turns its `&nbsp;` into plain spaces when the fence was created).
+ */
+export function tidyProseEntities(md: string): string {
+  if (!md.includes("&nbsp;")) return md;
+  let inFence = false;
+  return md
+    .split("\n")
+    .map((l) => {
+      if (/^(`{3,}|~{3,})/.test(l)) inFence = !inFence;
+      return inFence ? l : l.replace(/(&nbsp;)+/g, (m) => (m.length === 6 ? " " : m));
+    })
+    .join("\n");
+}
+
+// link targets may contain one level of nested parens (Graph resource URLs
+// have users('…') in them)
+const LINK_TARGET = String.raw`\((?:[^()]|\([^()]*\))*\)`;
+const IMAGE_EMBED_LINE = new RegExp(String.raw`^\s*!\[[^\]]*\]${LINK_TARGET}\s*$`);
+/** A text link `[…](…)` or a bare URL on its own line (some <a href> render as plain text). */
+const LINK_LINE = new RegExp(String.raw`^\s*(?:\[[^\]]*\]${LINK_TARGET}|(?:https?:\/\/|www\.)\S*)\s*$`, "i");
+
+/** True for a single line that is only an image embed, link or bare URL — never code by itself. */
+function isImageLinkLine(line: string): boolean {
+  return IMAGE_EMBED_LINE.test(line) || LINK_LINE.test(line);
 }
 
 /** True for blocks made only of image/link embeds (e.g. pasted screenshots) — never code. */
 function isImageLinkOnly(text: string): boolean {
   const lines = text.split("\n").filter((l) => l.trim() !== "");
-  // link targets may contain one level of nested parens (Graph resource URLs
-  // have users('…') in them)
-  const target = String.raw`\((?:[^()]|\([^()]*\))*\)`;
-  const line = new RegExp(String.raw`^\s*(?:!\[[^\]]*\]${target}|\[[^\]]*\]${target})\s*$`);
-  return lines.length > 0 && lines.every((l) => line.test(l));
+  return lines.length > 0 && lines.every(isImageLinkLine);
 }
 
 interface Segment {
@@ -243,17 +276,6 @@ interface Segment {
   fenceLen?: number;
   info?: string;
   content?: string[];
-}
-
-/**
- * True when a text chunk between two fences is only separators/blank lines/
- * comment-only lines (e.g. the `---` block separators OneNote positioned
- * blocks produce) — such a gap means "same pasted snippet", not two snippets.
- */
-function isSeparatorOnly(text: string): boolean {
-  return text
-    .split("\n")
-    .every((l) => !l.trim() || /^\s*(?:-{3,}|--|\/\/|#|;|\/\*|\*|\*\/)\s*$/.test(l));
 }
 
 /** Splits Markdown into fence segments and plain-text segments. */
@@ -332,15 +354,17 @@ async function detectOne(
 
 /**
  * Tags code blocks in a rendered Markdown document with their language.
- * Scope "blocks" (default): fenced blocks without a language tag and
- * indented code runs. Scope "all": additionally plain paragraphs that pass
- * the code-ish pre-filter. Scope "off": returns the input unchanged.
+ * Scope "divs" (default): fenced blocks without a language tag, plus each
+ * plain-text segment (one positioned div) tested as a whole — segments
+ * adjacent to a fence are left alone. Scope "blocks": fences only.
+ * Scope "all" (experimental): additionally every plain paragraph split on
+ * blank lines. Scope "off": returns the input unchanged.
  */
 export async function detectCodeLanguages(
   md: string,
   opts: CodeLangOptions = {},
 ): Promise<string> {
-  const scope = opts.scope ?? "blocks";
+  const scope = opts.scope ?? "divs";
   if (scope === "off" || !md) return md;
   const confidence = opts.confidence ?? 0.2;
   // this is a converter TO Markdown — tagging a block "markdown" is never
@@ -352,34 +376,12 @@ export async function detectCodeLanguages(
   if (!model) return md;
 
   const parts: string[] = [];
-  // Merge adjacent untagged fences whose gap is only separators/comments:
-  // OneNote delivers one pasted snippet as several positioned blocks →
-  // several fences separated by `---` — the user pasted one block of code.
-  const segs = segment(md);
-  const merged: Segment[] = [];
-  for (const s of segs) {
-    const prev = merged[merged.length - 1];
-    const prevPrev = merged[merged.length - 2];
-    const untaggedFence = (x: Segment | undefined): x is Segment =>
-      x?.kind === "fence" && !(x.info ?? "");
-    if (untaggedFence(s) && untaggedFence(prev)) {
-      // adjacent fences (blank-only gap was dropped at segmentation)
-      prev.content = [...(prev.content ?? []), "", ...(s.content ?? [])];
-      continue;
-    }
-    if (
-      untaggedFence(s) &&
-      prev?.kind === "text" && isSeparatorOnly(prev.lines.join("\n")) &&
-      untaggedFence(prevPrev)
-    ) {
-      // fences separated by a `---`/comment-only text segment
-      merged.pop(); // drop the separator text
-      prevPrev.content = [...(prevPrev.content ?? []), "", ...(s.content ?? [])];
-      continue;
-    }
-    merged.push(s);
-  }
-  for (const seg of merged) {
+  // Strict per-element processing: each fence and each text segment is
+  // handled on its own — no merging of adjacent fences (OneNote may deliver
+  // one paste as several positioned blocks; each becomes its own fence).
+  const merged = segment(md);
+  for (let idx = 0; idx < merged.length; idx++) {
+    const seg = merged[idx];
     if (seg.kind === "fence") {
       const info = seg.info ?? "";
       if (info) {
@@ -390,6 +392,66 @@ export async function detectCodeLanguages(
       const tag = await detectOne(model, content, confidence, exclude, sqlDialects);
       const fence = seg.fenceChar!.repeat(seg.fenceLen!);
       parts.push([fence + (tag ?? ""), ...(seg.content ?? []), fence].join("\n"));
+      continue;
+    }
+    if (scope === "divs") {
+      // One positioned div arrives as one chunk between `---` separators
+      // (the page title heading may sit at the start of the first chunk).
+      // Each chunk is tested as a single snippet — blank lines inside a
+      // paste are part of the code. Segments adjacent to a fence are
+      // skipped: the user already marked code inside that div, the rest
+      // is prose.
+      const adjacentFence = merged[idx - 1]?.kind === "fence" || merged[idx + 1]?.kind === "fence";
+      const original = seg.lines.join("\n");
+      const chunks = original.split(/^---[ \t]*$/m);
+      let changed = false;
+      const renderedChunks = await Promise.all(
+        chunks.map(async (chunk) => {
+          if (adjacentFence) return chunk;
+          const lines = chunk.split("\n");
+          let h = 0;
+          while (h < lines.length && /^#{1,6}\s/.test(lines[h])) h++;
+          const head = lines.slice(0, h);
+          // Peel off image embeds (a multi-line ![…](…) is consumed whole)
+          // and link/URL lines — links and images are never code and stay
+          // outside the fence. The REST of the div is tested as ONE snippet
+          // (a single model call over the whole remaining text, not line by
+          // line). A chunk of only links/images is not code (URL lists score
+          // as "ini" with the model).
+          const textLines: string[] = [];
+          const leadLinks: string[] = [];
+          const trailLinks: string[] = [];
+          let inEmbed = false;
+          let seenText = false;
+          for (const line of lines.slice(h)) {
+            let link = inEmbed || isImageLinkLine(line);
+            if (!link && /^\s*!\[/.test(line)) {
+              inEmbed = true; // image embed whose alt text spans lines
+              link = true;
+            }
+            if (inEmbed && /\]\([^)]*\)\s*$/.test(line)) inEmbed = false;
+            if (link) (seenText ? trailLinks : leadLinks).push(line);
+            else {
+              seenText = true;
+              textLines.push(line);
+            }
+          }
+          if (!textLines.some((l) => l.trim() !== "")) return chunk;
+          const content = rawCodeFromMd(textLines.join("\n")).replace(/^\n+/, "").replace(/\n+$/, "");
+          const tag = await detectOne(model, content, confidence, exclude, sqlDialects);
+          if (!tag) return chunk;
+          changed = true;
+          const fence = ["```" + tag, content, "```"].join("\n");
+          const pieces = [
+            head.join("\n"),
+            ...(leadLinks.length ? [leadLinks.join("\n")] : []),
+            fence,
+            ...(trailLinks.length ? [trailLinks.join("\n")] : []),
+          ].filter((s) => s !== "");
+          return pieces.join("\n\n");
+        }),
+      );
+      parts.push(changed ? renderedChunks.join("\n\n---\n\n") : original);
       continue;
     }
     // plain-text segment: split into blocks on blank lines
@@ -428,10 +490,8 @@ export async function detectCodeLanguages(
     }
     // Scope "blocks": plain text passes through unchanged. Only fences the
     // renderer produced from OneNote-marked code (monospace blocks, <pre>)
-    // or whole-div code pastes are tagged (above). Paragraph-level detection
-    // is not applicable: in OneNote HTML every line is its own <p>, so
-    // per-paragraph heuristics misfire (tables, URLs, stray lines). Scope
-    // "all" (experimental) is the mode that tests plain paragraphs.
+    // are tagged (above). Scope "divs" tests whole text segments (above);
+    // scope "all" (experimental) tests plain paragraphs per blank-line block.
     parts.push(seg.lines.join("\n"));
   }
   return parts.join("\n\n");

@@ -34,17 +34,25 @@ CLI in the repo root rides along and is tagged with the same versions.
 
 ### Changed
 
-- `codeLanguageDetection` scope `"blocks"` now tags **only** renderer-identified
-  code: OneNote-marked blocks (monospace/`<pre>`) and whole-div pasted snippets.
-  Paragraph-level heuristics were removed — in OneNote HTML every line is its
-  own `<p>`, so they misfired (tables/URLs fenced as code, snippets split).
-  Plain-paragraph testing remains available in the experimental `"all"` scope.
+- `codeLanguageDetection` gained a new default scope `"divs"` (levels: `divs` /
+  `blocks` / `all` / `off`). `"divs"` tags the renderer-identified fences
+  (monospace/`<pre>`) **plus** every plain-text chunk — one positioned div,
+  delimited by `---` in the rendered Markdown — tested by the language model
+  as a **single snippet** (blank lines inside a paste are kept, so a
+  multi-section script stays one fence; a leading page-title heading is
+  peeled off; text adjacent to an existing fence is left alone). The old
+  renderer-side whole-div heuristic (`isCodeDiv`, ≥60% code-token lines) was
+  removed: it missed scripts written one-fragment-per-line (e.g. PL/SQL
+  column lists) and was SQL-biased. `"blocks"` still tags only
+  renderer-identified fences; `"all"` (experimental) still tests plain
+  paragraphs split on blank lines. Adjacent untagged fences are no longer
+  merged before tagging — each fence is tagged strictly on its own.
 
 ### Fixed
 
 - A whole plain-font `<div>` that is one pasted code snippet (e.g. a full
-  script with `<br/>` section gaps) is now rendered as ONE code fence
-  instead of being split.
+  script with `<br/>` section gaps) is now tagged as ONE code fence in the
+  default `"divs"` scope instead of being left as plain paragraphs.
 - An image whose Graph resource URL contains parentheses (`users('…')`) is
   no longer absorbed into a surrounding code fence.
 - A dangling single-line code header (ending with `(`, `{`, `,`) directly

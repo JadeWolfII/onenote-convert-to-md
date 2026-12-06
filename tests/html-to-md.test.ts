@@ -465,14 +465,12 @@ test("non-monospace font is not code", () => {
   assert.equal(md, "SELECT 1;");
 });
 
-test("a whole plain-font div that is one pasted code snippet becomes ONE fence", () => {
+test("a whole plain-font div that is one pasted code snippet renders as plain paragraphs (div code detection lives in the code-lang post-pass)", () => {
   const html = `<div style="position:absolute;left:48px;top:115px;width:624px">\r\n\t\t<p style="margin-top:0pt;margin-bottom:0pt">Declare @Object as Int;</p>\r\n\t\t<p style="margin-top:0pt;margin-bottom:0pt">Declare @ResponseText as NVARCHAR(4000);</p>\r\n\t\t<br />\r\n\t\t<p style="margin-top:0pt;margin-bottom:0pt">-- login</p>\r\n\t\t<br />\r\n\t\t<p style="margin-top:0pt;margin-bottom:0pt">EXEC sp_OACreate 'WinHttp.WinHttpRequest.5.1', @Object OUT;</p>\r\n\t\t<p style="margin-top:0pt;margin-bottom:0pt">EXEC sp_OAMethod @Object, 'send', null, @requestBody</p>\r\n\t\t<p style="margin-top:0pt;margin-bottom:0pt">EXEC sp_OAGetProperty @Object,'responseText', @ResponseText OUT</p>\r\n\t</div>`;
   const md = htmlToMd(html);
-  const fences = md.match(/^```$/gm) ?? [];
-  assert.equal(fences.length, 2, `expected exactly one fence:\n${md}`);
-  assert.match(md, /```\nDeclare @Object as Int;\nDeclare @ResponseText as NVARCHAR\(4000\);\n\n-- login\n\nEXEC sp_OACreate/);
+  assert.doesNotMatch(md, /```/, `renderer must not fence plain-font divs:\n${md}`);
+  assert.match(md, /Declare @Object as Int;\nDeclare @ResponseText as NVARCHAR\(4000\);\n\n-- login\n\nEXEC sp\\_OACreate/);
 });
-
 test("a prose div is not fenced; a div with an image is not fenced", () => {
   const prose = htmlToMd(
     `<div style="position:absolute"><p>In the meeting we discussed the roadmap.</p><p>The team agreed on the next steps.</p><p>We will communicate changes in advance.</p></div>`,
@@ -484,9 +482,9 @@ test("a prose div is not fenced; a div with an image is not fenced", () => {
   assert.doesNotMatch(withImg, /```/);
 });
 
-test("code div keeps link text raw (no markdown link markup inside the fence)", () => {
+test("a plain-font div with a link renders as normal paragraphs (link becomes a Markdown link, no fence)", () => {
   const html = `<div style="position:absolute">\r\n\t\t<p>EXEC sp_OAMethod @Object, 'Open', NULL, 'POST',  '<a href="http://example.com/svc">http://example.com/svc</a>', 'false'</p>\r\n\t\t<p>EXEC sp_OAMethod @Object, 'send', null, @requestBody;</p>\r\n\t\t<p>EXEC sp_OAGetProperty @Object,'responseText', @ResponseText OUT</p>\r\n\t</div>`;
   const md = htmlToMd(html);
-  assert.match(md, /```\nEXEC sp_OAMethod @Object, 'Open', NULL, 'POST',  'http:\/\/example\.com\/svc', 'false'/);
-  assert.doesNotMatch(md, /\]\(http/);
+  assert.doesNotMatch(md, /```/);
+  assert.match(md, /http:\/\/example\.com\/svc/);
 });

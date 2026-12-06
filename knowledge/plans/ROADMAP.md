@@ -51,7 +51,9 @@ with a new plan written per `../prompts/planning_rule.md`.
   self-contained, tfjs bundled, ~1.8 MB, no transitive deps; the
   vendored-model variant was infeasible because the published model is a TF
   graph, not portable data). Settings `codeLanguageDetection`
-  (`blocks`/`all`/`off`) + `codeLanguageConfidence` (default 0.2, calibrated:
+  (`divs`/`blocks`/`all`/`off` — `divs` default since 2026-12-06: fences plus
+  whole plain-text divs tested as one snippet by the model; renderer-side
+  whole-div heuristic removed) + `codeLanguageConfidence` (default 0.2, calibrated:
   real code top-1 0.25–0.96, prose ≤ 0.05); CLI flags + settings file + docs;
   139 tests pass, incl. SQL sub-dialect refinement (`sql` → `plsql`/`tsql`/
   `psql`/`mysql`/`sqlite` via ≥2-signal keyword scoring, markdown excluded by default) added 2026-12-04
