@@ -244,11 +244,14 @@ function rawCodeFromMd(text: string): string {
 export function tidyProseEntities(md: string): string {
   if (!md.includes("&nbsp;")) return md;
   let inFence = false;
+  let inPaste = false; // raw web-paste HTML region — keep its &nbsp; for faithful rendering
   return md
     .split("\n")
     .map((l) => {
       if (/^(`{3,}|~{3,})/.test(l)) inFence = !inFence;
-      return inFence ? l : l.replace(/(&nbsp;)+/g, (m) => (m.length === 6 ? " " : m));
+      if (l.includes("<!-- onenote-web-paste:")) inPaste = true;
+      if (l.includes("<!-- /onenote-web-paste -->")) inPaste = false;
+      return inFence || inPaste ? l : l.replace(/(&nbsp;)+/g, (m) => (m.length === 6 ? " " : m));
     })
     .join("\n");
 }

@@ -391,3 +391,16 @@ test("scope thorough skips raw web-paste regions but still fences real code in t
   const outMarked = await detectCodeLanguages(md, { scope: "marked" });
   assert.equal(outMarked, md);
 });
+
+test("tidyProseEntities keeps &nbsp; inside web-paste regions, converts single ones in prose", () => {
+  const md = [
+    "plain&nbsp;prose&nbsp;&nbsp;run",
+    "",
+    "<!-- onenote-web-paste: https://example.com -->",
+    '<div><span>a&nbsp;b&nbsp;&nbsp;c</span></div>',
+    "<!-- /onenote-web-paste -->",
+  ].join("\n");
+  const out = tidyProseEntities(md);
+  assert.ok(out.startsWith("plain prose&nbsp;&nbsp;run"), `prose tidied:\n${out}`);
+  assert.ok(out.includes("a&nbsp;b&nbsp;&nbsp;c"), `paste region untouched:\n${out}`);
+});

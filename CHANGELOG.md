@@ -5,7 +5,9 @@ All notable changes to this project are documented here. The format follows
 the **VS Code extension** releases (the `.vsix` in `vscode-extension/`); the
 CLI in the repo root rides along and is tagged with the same versions.
 
-## [0.1.3] — Unreleased
+## [0.1.4] — Unreleased
+
+## [0.1.3] — 2026-12-07
 
 ### Added
 
@@ -79,8 +81,13 @@ CLI in the repo root rides along and is tagged with the same versions.
   still tests them. Inside the raw HTML, entities are decoded via the full
   HTML 4.01 named-entity set (previously only 6 were known) and re-encoded
   minimally (`&amp;`/`&lt;`/`&gt;`/`&nbsp;`); OneNote's U+FFFC soft line
-  break becomes a real newline and the BOM is dropped, so the raw text keeps
-  its line/tab structure.
+  break becomes a `<br>` (visible both in the raw text and when the viewer
+  renders the HTML — a plain newline would collapse there) and the BOM is
+  dropped. Paste regions are exempt from the indented-line `&nbsp;` rewrite
+  and the prose tidy pass, so their spacing survives verbatim.
+- Adjacent OneNote-marked code lines (each line its own monospace `<p>`)
+  inside one block now merge into a **single fenced code block** instead of
+  one fence per line; runs separated by prose or a blank line stay apart.
 
 ## [0.1.2] — 2026-12-03
 

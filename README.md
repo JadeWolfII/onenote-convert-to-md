@@ -27,7 +27,17 @@ Comes in two forms sharing one zero-dependency core:
   highlights (`==text==` or color-preserving `<mark>`), text colors, callouts
   (`> [!NOTE]`), sub/superscript, indentation
 - Images land in `_images/`, file attachments in `_attachments/` (hoisted
-  under `## Attachments`); extensions sniffed from content
+  under `## Attachments`); extensions sniffed from content. If a re-export
+  can't download an image, the file a previous export saved is reused.
+  OneNote's OCR search text on images is kept in an invisible HTML comment
+  (`<!-- onenote-image-alt: … -->`), not in the visible alt text
+- Code blocks get a language tag via ML detection (VS Code's own model),
+  scopes `thorough` (default) / `marked` / `aggressive` / `off`; adjacent
+  OneNote-marked code lines merge into one fence
+- Web pages pasted into OneNote (the `From <url>` cite) are kept as raw HTML
+  so the viewer renders them with original styling
+- Offline `convert` command: convert one saved `_source/<page>.html` to
+  Markdown with no Graph sign-in
 - Safe re-runs: `onConflict` policy (`skip` default / `overwrite` / `rename`),
   `dryRun` manifest, and `.onenote-export.json` history with an
   added/changed/unchanged/removed diff report per run
@@ -116,7 +126,7 @@ Mostly limits of what the Graph API serializes into page HTML (details in
 
 ## Development
 
-- `npm test` — `node:test` suite (104 tests), no build step
+- `npm test` — `node:test` suite (180 tests), no build step
 - `src/` — converter core (`graph/` client+auth, `export.ts`,
   `html-to-md.ts`, `frontmatter.ts`, `config.ts`, `args.ts`, `cli.ts`)
 - `tests/`, `docs/`, `vscode-extension/`, `knowledge/` (AI workspace:

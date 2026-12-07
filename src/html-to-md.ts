@@ -97,9 +97,10 @@ function serializeNode(node: Node): string {
       .replace(/>/g, "&gt;")
       // re-encode as the proper entity (renders identically to the source page)
       .replace(/\u00a0/g, "&nbsp;")
-      // OneNote's U+FFFC is a soft line break in pasted content — keep the
-      // line structure of the raw text instead of flattening it to a space
-      .replace(/\ufffc/g, "\n")
+      // OneNote's U+FFFC is a soft line break in pasted content — emit a
+      // real <br> so the break is visible both in the raw text and when the
+      // viewer renders the HTML (a plain newline would collapse to a space)
+      .replace(/\ufffc/g, "<br>")
       .replace(/\ufeff/g, "");
   }
   const attrs = Object.entries(node.attrs)
@@ -793,15 +794,56 @@ function blockInner(el: Element, opts: MdOptions): string {
  * list (Graph's HTML flattens them out of the <li>s) — render them as
  * indented lines right after the list instead of top-level paragraphs.
  */
+/**
+ * Renders children, merging a maximal run of adjacent monospace blocks
+ * (OneNote marks code line by line — each line its own Consolas <p>) into
+ * ONE fenced block, so a marked multi-line snippet stays one code block.
+ */
+function renderChildrenMergingMonoRuns(children: Node[], opts: MdOptions): string {
+  let out = "";
+  let i = 0;
+  while (i < children.length) {
+    const c = children[i];
+    if (c.type === "element" && (BLOCK.has(c.name) || c.name === "pre") && isMonoBlock(c)) {
+      const run: Element[] = [c];
+      let j = i + 1;
+      while (j < children.length) {
+        const n = children[j];
+        if (n.type === "text" && !/\S/.test(n.text)) {
+          j++; // inter-tag whitespace between blocks
+          continue;
+        }
+        if (n.type === "element" && (BLOCK.has(n.name) || n.name === "pre") && isMonoBlock(n)) {
+          run.push(n);
+          j++;
+          continue;
+        }
+        break;
+      }
+      const code = run.map((e) => rawCodeText(e).replace(/\n+$/, "")).join("\n");
+      out += `\n\n\`\`\`\n${code}\n\`\`\`\n\n`;
+      i = j;
+      continue;
+    }
+    let r = render(c, opts);
+    // Text right after a block-level sibling: its leading whitespace is
+    // inter-tag noise, not indentation — drop it.
+    if (c.type === "text" && /\n\n$/.test(out)) r = r.replace(/^[ \t]+/, "");
+    out += r;
+    i++;
+  }
+  return out;
+}
+
 function renderContainerChildren(el: Element, opts: MdOptions): string {
   const kids = el.children;
   let lastList = -1;
   kids.forEach((c, i) => {
     if (c.type === "element" && (c.name === "ul" || c.name === "ol")) lastList = i;
   });
-  if (lastList < 0) return renderChildren(kids, opts);
+  if (lastList < 0) return renderChildrenMergingMonoRuns(kids, opts);
   let out = "";
-  for (let i = 0; i <= lastList; i++) out += render(kids[i], opts);
+  out += renderChildrenMergingMonoRuns(kids.slice(0, lastList + 1), opts);
   // Continuation run: <p>/<br> elements after the list — OneNote shows them
   // indented under the list; render as tight indented lines (br = blank line).
   const lines: string[] = [];
@@ -823,6 +865,14 @@ function renderContainerChildren(el: Element, opts: MdOptions): string {
 }
 
 function cleanup(md: string): string {
+  // Stash raw web-paste HTML regions: the tab-indented-line rule below would
+  // otherwise rewrite their &nbsp; entities to plain spaces (paste lines are
+  // tab-indented between tags), and the raw HTML must survive verbatim.
+  const stash: string[] = [];
+  md = md.replace(
+    /<!-- onenote-web-paste:[^\n]*-->[\s\S]*?<!-- \/onenote-web-paste -->/g,
+    (m) => `\u0000PASTE${stash.push(m) - 1}\u0000`,
+  );
   md = md
     .replace(/[ \t]+\n/g, "\n")
     // An explicit <br/> between two blocks adds one extra newline on top of
@@ -858,6 +908,7 @@ function cleanup(md: string): string {
   // blank lines survive tightening.
   const kindOf = (b: string): "plain" | "code" | null => {
     const core = b.replace(/^\n+/, ""); // leading \n = explicit <br/> blank-line marker
+    if (core.includes("\u0000PASTE")) return null; // stashed raw web-paste region
     if (core.includes("\n")) return null;
     if (/^[ \t]+/.test(core)) {
       // indented code line (but not a nested list item)
@@ -888,7 +939,10 @@ function cleanup(md: string): string {
     }
   }
   flush();
-  return out.join("\n\n").replace(/\n{3,}/g, "\n\n");
+  return out
+    .join("\n\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/\u0000PASTE(\d+)\u0000/g, (_, i) => stash[+i]);
 }
 
 export function htmlToMd(html: string, opts: MdOptions = {}): string {

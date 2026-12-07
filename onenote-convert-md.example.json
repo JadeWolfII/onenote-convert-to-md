@@ -17,8 +17,8 @@
     "linkStyle": "relative",
     "highlightStyle": "mark",
     "codeLanguageDetection": "thorough",
-    "codeLanguageConfidence": 0.2,
-    "codeLanguageExclude": ["markdown"],
+    "codeLanguageConfidence": 0.4,
+    "codeLanguageExclude": ["markdown", "yaml"],
     "sqlDialects": false
   },
   "debug": {

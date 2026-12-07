@@ -550,12 +550,38 @@ test("decodeEntities covers the HTML4 named set and numeric refs", () => {
   assert.equal(decodeEntities("&#x160;"), "Š");
   assert.equal(decodeEntities("&unknown; &#xZZ;"), "&unknown; &#xZZ;"); // left as-is
 });
-test("web-paste raw HTML: entities decoded, FFFC becomes a newline, nbsp kept as &nbsp;", () => {
+test("web-paste raw HTML: entities decoded, FFFC becomes a <br>, nbsp kept as &nbsp;", () => {
   const html =
     `<div><p><span>it&#39;s&#160;fine&#xFFFC;done &scaron;koda</span></p>` +
     `<cite>From &lt;<a href="https://example.com">https://example.com</a>&gt;</cite></div>`;
   const md = htmlToMd(html);
-  assert.ok(md.includes("it's&nbsp;fine\ndone škoda"), `serialized text:\n${md}`);
+  assert.ok(md.includes("it's&nbsp;fine<br>done škoda"), `serialized text:\n${md}`);
   assert.ok(!md.includes("￼"), "FFFC placeholder gone");
   assert.ok(!md.includes("&#39;") && !md.includes("&#xFFFC;"), "no raw numeric refs left");
+});
+
+test("cleanup does not rewrite &nbsp; inside tab-indented web-paste regions", () => {
+  // the paste div's inter-tag whitespace is \r\n\t\t — cleanup's indented-line
+  // rule must not touch the region
+  const html =
+    `<div style="position:absolute;top:0pt">\r\n\t\t<p><span style="color:black">a&#160;b</span> <span>￼</span></p>\r\n` +
+    `<p><cite>From &lt;<a href="https://e.com">https://e.com</a>&gt;</cite></p></div>`;
+  const md = htmlToMd(html);
+  assert.ok(md.includes("a&nbsp;b"), `nbsp preserved:\n${md}`);
+  assert.ok(md.includes("<br>"), `FFFC -> <br>:\n${md}`);
+  assert.ok(md.includes("<!-- onenote-web-paste: https://e.com -->"), "marker kept");
+});
+
+test("adjacent monospace paragraphs merge into ONE fence; separated ones stay apart", () => {
+  const mono = (t: string) => `<p><span style="font-family:Consolas">${t}</span></p>`;
+  const html =
+    `<div style="position:absolute;top:0pt"><p>StartDate:</p>${mono("=switch(")}${mono("  a=1,")}${mono("  b=2")}` +
+    `<p>&#160;</p>${mono("single")}<p>EndDate:</p>${mono("=switch(")}${mono(")")}</div>`;
+  const md = htmlToMd(html);
+  const fences = md.match(/```\n[\s\S]*?\n```/g) ?? [];
+  assert.equal(fences.length, 3, `expected 3 fences:\n${md}`);
+  assert.ok(fences[0].includes("=switch(\n  a=1,\n  b=2"), `first run merged:\n${md}`);
+  assert.ok(fences[1].includes("single"));
+  assert.ok(fences[2].includes("=switch(\n)"));
+  assert.ok(md.indexOf("StartDate:") < md.indexOf("=switch("), "prose before code");
 });
