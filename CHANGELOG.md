@@ -25,7 +25,7 @@ CLI in the repo root rides along and is tagged with the same versions.
   whole plain-font pasted snippets get a language tag on the fence
   (```` ```sql ```` …) via `@vscode/vscode-languagedetection` (the project's
   first runtime dependency, self-contained). Settings `format.codeLanguageDetection`
-  (`blocks` default / `all` **experimental** / `off`),
+  (`thorough` default / `aggressive` **experimental** / `off`),
   `format.codeLanguageConfidence`, `format.codeLanguageExclude`,
   `format.sqlDialects` (sub-dialect tags `plsql`/`tsql`/… — default off,
   Obsidian-safe) and CLI flags `--code-language-*`, `--sql-dialects`.
@@ -34,8 +34,11 @@ CLI in the repo root rides along and is tagged with the same versions.
 
 ### Changed
 
-- `codeLanguageDetection` gained a new default scope `"divs"` (levels: `divs` /
-  `blocks` / `all` / `off`). `"divs"` tags the renderer-identified fences
+- `codeLanguageDetection` scope values renamed to user-friendly names:
+  `"divs"` → `"thorough"` (still the default), `"blocks"` → `"marked"`,
+  `"all"` → `"aggressive"` (`off` unchanged).
+- `codeLanguageDetection` gained a new default scope `"thorough"` (levels:
+  `thorough` / `marked` / `aggressive` / `off`). `"thorough"` tags the renderer-identified fences
   (monospace/`<pre>`) **plus** every plain-text chunk — one positioned div,
   delimited by `---` in the rendered Markdown — tested by the language model
   as a **single snippet** (blank lines inside a paste are kept, so a
@@ -43,8 +46,8 @@ CLI in the repo root rides along and is tagged with the same versions.
   peeled off; text adjacent to an existing fence is left alone). The old
   renderer-side whole-div heuristic (`isCodeDiv`, ≥60% code-token lines) was
   removed: it missed scripts written one-fragment-per-line (e.g. PL/SQL
-  column lists) and was SQL-biased. `"blocks"` still tags only
-  renderer-identified fences; `"all"` (experimental) still tests plain
+  column lists) and was SQL-biased. `"marked"` still tags only
+  renderer-identified fences; `"aggressive"` (experimental) still tests plain
   paragraphs split on blank lines. Adjacent untagged fences are no longer
   merged before tagging — each fence is tagged strictly on its own.
 
@@ -52,11 +55,32 @@ CLI in the repo root rides along and is tagged with the same versions.
 
 - A whole plain-font `<div>` that is one pasted code snippet (e.g. a full
   script with `<br/>` section gaps) is now tagged as ONE code fence in the
-  default `"divs"` scope instead of being left as plain paragraphs.
+  default `"thorough"` scope instead of being left as plain paragraphs.
 - An image whose Graph resource URL contains parentheses (`users('…')`) is
   no longer absorbed into a surrounding code fence.
 - A dangling single-line code header (ending with `(`, `{`, `,`) directly
   before a code run now joins the fence.
+- OneNote's OCR search text (the img `alt`, with or without the "Machine
+  generated alternative text" prefix) is no longer emitted as the visible
+  `![alt](…)` text — long/multi-line alt is kept in an invisible single-line
+  HTML comment next to the image (`![](…) <!-- onenote-image-alt: … -->`),
+  so it stays searchable in the raw file without showing on the rendered
+  page. Code-language detection skips such comment lines.
+- An image whose Graph download fails during export now falls back to the
+  `_images/<page>_<n>.<ext>` file a previous export already saved for that
+  slot, instead of leaving the dead authenticated Graph URL in the page.
+- **Web-pasted blocks are kept as raw HTML**: a block containing OneNote's
+  `From <url>` citation is emitted verbatim between
+  `<!-- onenote-web-paste: url -->` / `<!-- /onenote-web-paste -->` markers
+  (script/style blocks, `on*=` handlers and `javascript:` URLs stripped), so
+  the Markdown viewer renders it with its original styling instead of
+  flattening it to text that code detection mis-tags (e.g. as `dm`). The
+  `thorough`/`marked` detection scopes skip these regions; `aggressive`
+  still tests them. Inside the raw HTML, entities are decoded via the full
+  HTML 4.01 named-entity set (previously only 6 were known) and re-encoded
+  minimally (`&amp;`/`&lt;`/`&gt;`/`&nbsp;`); OneNote's U+FFFC soft line
+  break becomes a real newline and the BOM is dropped, so the raw text keeps
+  its line/tab structure.
 
 ## [0.1.2] — 2026-12-03
 

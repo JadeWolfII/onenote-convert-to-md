@@ -91,8 +91,8 @@ test("--sections / --frontmatter / --no-frontmatter / --link-style / --highlight
 });
 
 test("code-language flags parse in both forms", () => {
-  const a = parseArgs(["export", "--code-language-detection", "all", "--code-language-confidence", "0.5"]);
-  assert.equal(a.codeLanguageDetection, "all");
+  const a = parseArgs(["export", "--code-language-detection", "aggressive", "--code-language-confidence", "0.5"]);
+  assert.equal(a.codeLanguageDetection, "aggressive");
   assert.equal(a.codeLanguageConfidence, "0.5");
   const b = parseArgs(["export", "--code-language-detection=off", "--code-language-confidence=0.9"]);
   assert.equal(b.codeLanguageDetection, "off");

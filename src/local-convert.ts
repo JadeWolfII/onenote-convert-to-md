@@ -51,12 +51,13 @@ export interface LocalConvertOptions {
   /** How to render OneNote highlights: "mark" (default) | "color". */
   highlightStyle?: "mark" | "color";
   /**
-   * Tag code blocks with the detected language: "divs" (default) tags
+   * Tag code blocks with the detected language: "thorough" (default) tags
    * renderer-identified code (marked monospace/`<pre>`) plus whole
-   * plain-text divs | "blocks" (fences only) | "all" (experimental, also
-   * plain paragraphs) | "off" — same semantics as in the Graph export.
+   * plain-text segments | "marked" (fences only) | "aggressive"
+   * (experimental, also plain paragraphs) | "off" — same semantics as in
+   * the Graph export.
    */
-  codeLanguageDetection?: "divs" | "blocks" | "all" | "off";
+  codeLanguageDetection?: "thorough" | "marked" | "aggressive" | "off";
   /** Minimum detection confidence (0–1) for a language tag. */
   codeLanguageConfidence?: number;
   /** Languages never tagged (default ["markdown"]). */
@@ -84,7 +85,7 @@ export async function convertSourceHtml(
   }).trim();
   // Async post-pass: tag bare code fences with the detected language
   // (warn-once if the detection model cannot load).
-  const codeScope = opts.codeLanguageDetection ?? "divs";
+  const codeScope = opts.codeLanguageDetection ?? "thorough";
   if (codeScope !== "off") {
     let warnedCodeLang = false;
     body = (

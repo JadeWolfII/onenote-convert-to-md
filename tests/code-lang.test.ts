@@ -58,24 +58,24 @@ test("fenceTag maps model language IDs to Markdown fence tags", () => {
   assert.equal(fenceTag("something-new"), "something-new");
 });
 
-test("scope blocks tags a bare SQL fence", async () => {
+test("scope marked tags a bare SQL fence", async () => {
   const md = `# Demo\n\n\`\`\`\n${SQL}\n\`\`\``;
-  const out = await detectCodeLanguages(md, { scope: "blocks" });
+  const out = await detectCodeLanguages(md, { scope: "marked" });
   assert.match(out, /```sql\n/);
   assert.ok(out.includes(SQL));
 });
 
-test("scope blocks tags Python and C# fences", async () => {
+test("scope marked tags Python and C# fences", async () => {
   // separate snippets have prose between them (adjacent fences merge by design)
   const md = `\`\`\`\n${PYTHON}\n\`\`\`\n\nSome text between the snippets.\n\n\`\`\`\n${CSHARP}\n\`\`\``;
-  const out = await detectCodeLanguages(md, { scope: "blocks" });
+  const out = await detectCodeLanguages(md, { scope: "marked" });
   assert.match(out, /```python\n/);
   assert.match(out, /```csharp\n/);
 });
 
 test("an already-tagged fence is left alone", async () => {
   const md = `\`\`\`python\n${PYTHON}\n\`\`\``;
-  const out = await detectCodeLanguages(md, { scope: "blocks" });
+  const out = await detectCodeLanguages(md, { scope: "marked" });
   assert.equal(out, md);
 });
 
@@ -84,42 +84,42 @@ test("scope off returns the input unchanged", async () => {
   assert.equal(await detectCodeLanguages(md, { scope: "off" }), md);
 });
 
-test("prose is not tagged in blocks scope", async () => {
+test("prose is not tagged in marked scope", async () => {
   const md = `Some text\n\n${PROSE}`;
-  assert.equal(await detectCodeLanguages(md, { scope: "blocks" }), md);
+  assert.equal(await detectCodeLanguages(md, { scope: "marked" }), md);
 });
 
-test("prose is not tagged in all scope either (below confidence)", async () => {
+test("prose is not tagged in aggressive scope either (below confidence)", async () => {
   const md = `Some text\n\n${PROSE}`;
-  assert.equal(await detectCodeLanguages(md, { scope: "all" }), md);
+  assert.equal(await detectCodeLanguages(md, { scope: "aggressive" }), md);
 });
 
-test("scope all fences code pasted as a plain paragraph", async () => {
+test("scope aggressive fences code pasted as a plain paragraph", async () => {
   const md = `Notes\n\n${SQL}`;
-  const out = await detectCodeLanguages(md, { scope: "all" });
+  const out = await detectCodeLanguages(md, { scope: "aggressive" });
   assert.match(out, /```sql\n/);
 });
 
 test("a too-high confidence threshold leaves fences untagged", async () => {
   const md = `\`\`\`\n${SQL}\n\`\`\``;
-  const out = await detectCodeLanguages(md, { scope: "blocks", confidence: 0.99 });
+  const out = await detectCodeLanguages(md, { scope: "marked", confidence: 0.99 });
   assert.equal(out, md);
 });
 
 test("tiny snippets are left untagged (no guessing on short input)", async () => {
   const md = "```\nx = 1\n```";
-  const out = await detectCodeLanguages(md, { scope: "blocks" });
+  const out = await detectCodeLanguages(md, { scope: "marked" });
   assert.equal(out, md);
 });
 
-test("scope all fences an indented code run; scope blocks leaves plain text alone", async () => {
+test("scope aggressive fences an indented code run; scope marked leaves plain text alone", async () => {
   const indented = SQL.split("\n").map((l) => "    " + l).join("\n");
   const md = `Text\n\n${indented}`;
-  const outAll = await detectCodeLanguages(md, { scope: "all" });
+  const outAll = await detectCodeLanguages(md, { scope: "aggressive" });
   assert.match(outAll, /```sql\n/);
   assert.ok(!outAll.includes("    SELECT"), "indentation is removed when fencing");
-  const outBlocks = await detectCodeLanguages(md, { scope: "blocks" });
-  assert.equal(outBlocks, md, "blocks scope never touches plain paragraphs");
+  const outBlocks = await detectCodeLanguages(md, { scope: "marked" });
+  assert.equal(outBlocks, md, "marked scope never touches plain paragraphs");
 });
 
 // --- SQL sub-dialect refinement (model only knows a single "sql" class) ---
@@ -146,16 +146,16 @@ const TSQL = [
 ].join("\n");
 
 test("sql fences stay plain sql by default (Obsidian-safe); sqlDialects:true refines them", async () => {
-  const off = await detectCodeLanguages(`\`\`\`\n${PLSQL}\n\`\`\``, { scope: "blocks" });
+  const off = await detectCodeLanguages(`\`\`\`\n${PLSQL}\n\`\`\``, { scope: "marked" });
   assert.match(off, /^```sql\n/);
-  const on = await detectCodeLanguages(`\`\`\`\n${PLSQL}\n\`\`\``, { scope: "blocks", sqlDialects: true });
+  const on = await detectCodeLanguages(`\`\`\`\n${PLSQL}\n\`\`\``, { scope: "marked", sqlDialects: true });
   assert.match(on, /^```plsql\n/);
-  const onT = await detectCodeLanguages(`\`\`\`\n${TSQL}\n\`\`\``, { scope: "blocks", sqlDialects: true });
+  const onT = await detectCodeLanguages(`\`\`\`\n${TSQL}\n\`\`\``, { scope: "marked", sqlDialects: true });
   assert.match(onT, /^```tsql\n/);
 });
 
 test("generic SQL stays plain sql", async () => {
-  const out = await detectCodeLanguages(`\`\`\`\n${SQL}\n\`\`\``, { scope: "blocks" });
+  const out = await detectCodeLanguages(`\`\`\`\n${SQL}\n\`\`\``, { scope: "marked" });
   assert.match(out, /^```sql\n/);
 });
 
@@ -166,12 +166,12 @@ test("sqlDialect needs >= 2 signals — a single stray keyword does not flip the
   assert.equal(sqlDialect("select 1; -- := maybe"), null);
 });
 
-test("scope all fences plain-pasted code and cleans renderer escapes inside the fence", async () => {
+test("scope aggressive fences plain-pasted code and cleans renderer escapes inside the fence", async () => {
   // the renderer escapes _ and turns alignment spaces into &nbsp; — inject
   // both into the PL/SQL fixture as it would arrive from htmlToMd
   const escaped = PLSQL.replace(/_/g, "\\_").replace(/  +/g, (m) => "&nbsp;".repeat(m.length));
   const md = `Notes\n\n${escaped}`;
-  const out = await detectCodeLanguages(md, { scope: "all", sqlDialects: true });
+  const out = await detectCodeLanguages(md, { scope: "aggressive", sqlDialects: true });
   assert.match(out, /```plsql\n/);
   const fenced = out.split("```plsql\n")[1];
   assert.ok(!fenced.includes("&nbsp;"), "nbsp markers become plain spaces in the fence");
@@ -179,30 +179,30 @@ test("scope all fences plain-pasted code and cleans renderer escapes inside the 
   assert.ok(fenced.includes("function convert_from_to_fnc ("));
 });
 
-test("scope blocks leaves a plain-text code blob untouched; scope divs fences it as ONE fence", async () => {
+test("scope marked leaves a plain-text code blob untouched; scope thorough fences it as ONE fence", async () => {
   const blob = [PLSQL, "--", TSQL].join("\n\n");
   const md = `Notes\n\n---\n\n${blob}`;
-  assert.equal(await detectCodeLanguages(md, { scope: "blocks" }), md);
-  const outDivs = await detectCodeLanguages(md, { scope: "divs" });
+  assert.equal(await detectCodeLanguages(md, { scope: "marked" }), md);
+  const outDivs = await detectCodeLanguages(md, { scope: "thorough" });
   assert.equal((outDivs.match(/```/g) ?? []).length, 2, `one fence only:\n${outDivs}`);
   assert.match(outDivs, /```(sql|plsql|tsql)\n/);
   assert.ok(outDivs.indexOf("Notes") < outDivs.indexOf("```"), "prose chunk stays outside the fence");
   assert.ok(!outDivs.slice(outDivs.indexOf("```")).includes("Notes"), "fence does not absorb the prose chunk");
   assert.ok(outDivs.includes("--\n"), "blank-line-separated parts of one div stay inside the fence");
-  // scope all still fences it (split per blank-line block)
-  const outAll = await detectCodeLanguages(md, { scope: "all" });
+  // scope aggressive still fences it (split per blank-line block)
+  const outAll = await detectCodeLanguages(md, { scope: "aggressive" });
   assert.match(outAll, /```sql\n/);
 });
 
-test("scope blocks leaves prose AND plain code paragraphs untouched", async () => {
+test("scope marked leaves prose AND plain code paragraphs untouched", async () => {
   const md = `Notes\n\n${SQL}\n\n${PROSE}`;
-  assert.equal(await detectCodeLanguages(md, { scope: "blocks" }), md);
+  assert.equal(await detectCodeLanguages(md, { scope: "marked" }), md);
 });
 
 test("adjacent untagged fences are tagged strictly per fence (no merging, even across `---`/comment gaps)", async () => {
   // shape produced by OneNote for one paste split across positioned blocks
   const md = "```\n" + PLSQL + "\n```\n\n```\n--\n```\n\n---\n\n```\n" + TSQL + "\n```";
-  const out = await detectCodeLanguages(md, { scope: "blocks" });
+  const out = await detectCodeLanguages(md, { scope: "marked" });
   assert.equal((out.match(/```/g) ?? []).length, 6, "three fences stay separate");
   assert.match(out, /```(sql|plsql)\n[\s\S]*?```\n\n```\n--\n```\n\n---\n\n```(sql|tsql)\n/);
   assert.ok(out.includes("Declare @Object"));
@@ -210,73 +210,84 @@ test("adjacent untagged fences are tagged strictly per fence (no merging, even a
 
 test("fences separated by prose are NOT merged", async () => {
   const md = "```\n" + PLSQL + "\n```\n\nSome prose between the snippets.\n\n```\n" + SQL + "\n```";
-  const out = await detectCodeLanguages(md, { scope: "blocks" });
+  const out = await detectCodeLanguages(md, { scope: "marked" });
   assert.equal((out.match(/```/g) ?? []).length, 4, "two fences stay separate");
   assert.ok(out.includes("Some prose between the snippets."));
 });
 
-test("scope blocks leaves plain `---` separators and paragraphs untouched", async () => {
+test("scope marked leaves plain `---` separators and paragraphs untouched", async () => {
   const md = `Notes\n\n${SQL}\n\n---\n\n${TSQL}`;
-  assert.equal(await detectCodeLanguages(md, { scope: "blocks" }), md);
+  assert.equal(await detectCodeLanguages(md, { scope: "marked" }), md);
 });
 
-test("default scope is divs: plain code chunk fenced, prose chunk and blocks scope untouched", async () => {
+test("default scope is thorough: plain code chunk fenced, prose chunk and marked scope untouched", async () => {
   const md = `Notes\n\n---\n\n${SQL}`;
   const out = await detectCodeLanguages(md);
   assert.match(out, /```sql\n/, "default scope fences the code chunk");
   assert.ok(out.indexOf("Notes") < out.indexOf("```sql"), "prose chunk stays plain");
-  assert.equal(await detectCodeLanguages(md, { scope: "blocks" }), md, "blocks scope never touches plain text");
-  assert.match(await detectCodeLanguages(md, { scope: "all" }), /```sql\n/);
+  assert.equal(await detectCodeLanguages(md, { scope: "marked" }), md, "marked scope never touches plain text");
+  assert.match(await detectCodeLanguages(md, { scope: "aggressive" }), /```sql\n/);
 });
 
-test("scope divs refines the whole-chunk tag to a SQL dialect when sqlDialects is on", async () => {
+test("scope thorough refines the whole-chunk tag to a SQL dialect when sqlDialects is on", async () => {
   const md = `Notes\n\n---\n\n${PLSQL}`;
-  const out = await detectCodeLanguages(md, { scope: "divs", sqlDialects: true });
+  const out = await detectCodeLanguages(md, { scope: "thorough", sqlDialects: true });
   assert.match(out, /```plsql\n/);
 });
 
-test("scope divs peels the page title heading off the first chunk", async () => {
+test("scope thorough peels the page title heading off the first chunk", async () => {
   const md = `# Test script\n\n${PLSQL}`;
-  const out = await detectCodeLanguages(md, { scope: "divs", sqlDialects: true });
+  const out = await detectCodeLanguages(md, { scope: "thorough", sqlDialects: true });
   assert.match(out, /^# Test script\n\n```plsql\n/, `title stays outside the fence:\n${out}`);
 });
 
-test("scope divs skips text adjacent to a fence (user already marked code there)", async () => {
+test("scope thorough skips text adjacent to a fence (user already marked code there)", async () => {
   const md = `Prose before\n\n\`\`\`\n${SQL}\n\`\`\`\n\nTrailing prose`;
-  const out = await detectCodeLanguages(md, { scope: "divs" });
+  const out = await detectCodeLanguages(md, { scope: "thorough" });
   assert.equal(out, md.replace("```", "```sql"), "only the fence is tagged, surrounding text untouched");
 });
 
-test("scope divs leaves prose chunks untouched", async () => {
+test("scope thorough leaves prose chunks untouched", async () => {
   const md = `Some text\n\n---\n\n${PROSE}`;
-  assert.equal(await detectCodeLanguages(md, { scope: "divs" }), md);
+  assert.equal(await detectCodeLanguages(md, { scope: "thorough" }), md);
 });
 
-test("scope divs keeps an image line adjacent to a code chunk outside the fence", async () => {
+test("image lines with an onenote-image-alt comment are never fenced (thorough + aggressive)", async () => {
+  // shape after the OCR-alt change: screenshot + invisible search metadata
+  const md = `Notes\n\n---\n\n![]( _images/Note_1.png ) <!-- onenote-image-alt: <configuration>\\n<system.web>\\n<identity userName="x" />\\n</system.web> -->`;
+  assert.equal(await detectCodeLanguages(md, { scope: "thorough" }), md);
+  assert.equal(await detectCodeLanguages(md, { scope: "aggressive" }), md);
+  // a comment-only chunk passes through too
+  const md2 = `Intro\n\n---\n\n<!-- onenote-image-alt: SELECT * FROM t WHERE x = 1; -->`;
+  assert.equal(await detectCodeLanguages(md2, { scope: "thorough" }), md2);
+});
+
+
+test("scope thorough keeps an image line adjacent to a code chunk outside the fence", async () => {
   // shape from OneNote: code in one positioned div, <img> as a sibling of the
   // div (not inside it) — renders as a plain ![](…) line in the same chunk
   const md = `# Note\n\n${PLSQL}\n\n![](_images/Note_1.png)`;
-  const out = await detectCodeLanguages(md, { scope: "divs", sqlDialects: true });
+  const out = await detectCodeLanguages(md, { scope: "thorough", sqlDialects: true });
   assert.match(out, /```plsql\n[\s\S]*?```\n\n!\[]\(_images\/Note_1\.png\)/, `image must follow the fence:\n${out}`);
   const fence = out.slice(out.indexOf("```plsql"), out.indexOf("```", out.indexOf("```plsql") + 3) + 3);
   assert.ok(!fence.includes("!["), "image must not be inside the fence");
   assert.ok(out.startsWith("# Note\n\n```plsql"), "title stays outside the fence");
 });
 
-test("scope divs: a chunk of only bare URLs / links is NOT code (model scores URL lists as ini)", async () => {
+test("scope thorough: a chunk of only bare URLs / links is NOT code (model scores URL lists as ini)", async () => {
   const md = [
     "http://www.rouming.cz/roumingShow.php?file=HELPme.jpg",
     "http://www.rouming.cz/roumingShow.php?file=Buttman5890.jpg",
     "[https://www.reddit.com/r/aww/comments/8nr3ju/x/](https://www.reddit.com/r/aww/comments/8nr3ju/x/)",
     "https://www.rouming.cz/roumingShow.php?file=CatX.jpg",
   ].join("\n");
-  assert.equal(await detectCodeLanguages(md, { scope: "divs" }), md);
+  assert.equal(await detectCodeLanguages(md, { scope: "thorough" }), md);
 });
 
-test("scope divs tests the whole div in ONE call; a link/URL line is peeled out of the fence (links are not code)", async () => {
+test("scope thorough tests the whole div in ONE call; a link/URL line is peeled out of the fence (links are not code)", async () => {
   const withUrl = PLSQL.replace("begin", "https://example.com/docs\nbegin");
   const md = `Notes\n\n---\n\n${withUrl}`;
-  const out = await detectCodeLanguages(md, { scope: "divs", sqlDialects: true });
+  const out = await detectCodeLanguages(md, { scope: "thorough", sqlDialects: true });
   assert.equal((out.match(/```/g) ?? []).length, 2, `one fence for the whole div:\n${out}`);
   assert.match(out, /```plsql\n/);
   const fence = out.slice(out.indexOf("```plsql"), out.indexOf("```", out.indexOf("```plsql") + 3) + 3);
@@ -284,9 +295,9 @@ test("scope divs tests the whole div in ONE call; a link/URL line is peeled out 
   assert.ok(out.includes("https://example.com/docs"), "link line stays in the output, outside the fence");
 });
 
-test("scope divs: a multi-line image embed (alt text with newlines) is not code", async () => {
+test("scope thorough: a multi-line image embed (alt text with newlines) is not code", async () => {
   const md = "![some alt text\nspanning several\nlines](_images/Note_1.png)";
-  assert.equal(await detectCodeLanguages(md, { scope: "divs" }), md);
+  assert.equal(await detectCodeLanguages(md, { scope: "thorough" }), md);
 });
 
 test("tidyProseEntities: single &nbsp; becomes a plain space in prose, runs and fences stay", () => {
@@ -309,21 +320,21 @@ test("tidyProseEntities: single &nbsp; becomes a plain space in prose, runs and 
 test("markdown is never tagged by default (converter TO markdown); exclude:[] re-enables it", async () => {
   const mdSample = "# Title\n\nSome **bold** text with a [link](http://example.com).\n\n- item one\n- item two";
   const md = "```\n" + mdSample + "\n```";
-  const def = await detectCodeLanguages(md, { scope: "blocks" });
+  const def = await detectCodeLanguages(md, { scope: "marked" });
   assert.match(def, /^```\n/, "markdown stays untagged by default");
-  const on = await detectCodeLanguages(md, { scope: "blocks", exclude: [], confidence: 0.1 });
+  const on = await detectCodeLanguages(md, { scope: "marked", exclude: [], confidence: 0.1 });
   assert.match(on, /^```markdown\n/, "re-enabled via exclude: []");
 });
 
-test("an image-only block is not treated as code in all scope", async () => {
+test("an image-only block is not treated as code in aggressive scope", async () => {
   const md = "Notes\n\n![](_images/A_2.jpg)\n![](_images/A_3.jpg)\n![](_images/A_4.jpg)\n![](_images/A_5.jpg)";
-  const out = await detectCodeLanguages(md, { scope: "all" });
+  const out = await detectCodeLanguages(md, { scope: "aggressive" });
   assert.equal(out, md, "image embeds stay a plain paragraph");
 });
 
 test("custom exclude list suppresses a language tag", async () => {
   const md = "```\n" + SQL + "\n```";
-  const out = await detectCodeLanguages(md, { scope: "blocks", exclude: ["sql"] });
+  const out = await detectCodeLanguages(md, { scope: "marked", exclude: ["sql"] });
   assert.match(out, /^```\n/, "excluded language stays untagged");
 });
 
@@ -336,7 +347,7 @@ test("image-only block with parens in the URL is not absorbed into a code run", 
     "",
     "trailing prose paragraph that is clearly not code at all.",
   ].join("\n");
-  const out = await detectCodeLanguages(md, { scope: "all" });
+  const out = await detectCodeLanguages(md, { scope: "aggressive" });
   const fenceEnd = out.indexOf("```", out.indexOf("```") + 3);
   const imgPos = out.indexOf("![](https://");
   assert.ok(fenceEnd !== -1 && imgPos > fenceEnd, `image must stay outside the fence:\n${out}`);
@@ -346,13 +357,37 @@ test("image-only block with parens in the URL is not absorbed into a code run", 
 test("image-only detection handles parens in link targets (unit)", async () => {
   const out = await detectCodeLanguages(
     "![](https://graph.microsoft.com/v1.0/users('a@b.sk')/resources/x/$value)",
-    { scope: "all", confidence: 0.01, exclude: [] },
+    { scope: "aggressive", confidence: 0.01, exclude: [] },
   );
   assert.equal(out.trim(), "![](https://graph.microsoft.com/v1.0/users('a@b.sk')/resources/x/$value)");
 });
 
-test("scope blocks tags a fence whose first line is a dangling header, prose around it untouched", async () => {
+test("scope marked tags a fence whose first line is a dangling header, prose around it untouched", async () => {
   const md = `Note the following snippet:\n\n\`\`\`\nfunction convert_from_to_fnc (\n   i_from in varchar2;\n   ) return number\n\`\`\``;
-  const out = await detectCodeLanguages(md, { scope: "blocks", confidence: 0 });
+  const out = await detectCodeLanguages(md, { scope: "marked", confidence: 0 });
   assert.match(out, /^Note the following snippet:\n\n```\w*\nfunction convert_from_to_fnc \(/);
+});
+
+test("scope thorough skips raw web-paste regions but still fences real code in the same segment", async () => {
+  const md = [
+    "Intro prose",
+    "",
+    "---",
+    "",
+    "<!-- onenote-web-paste: https://example.com -->",
+    '<div><p><span style="color:maroon">EXEC</span> sp_configure <span style="color:red">1</span></p></div>',
+    "<!-- /onenote-web-paste -->",
+    "",
+    "---",
+    "",
+    SQL,
+  ].join("\n");
+  const out = await detectCodeLanguages(md, { scope: "thorough" });
+  assert.match(out, /```sql\n/, "real code chunk still fenced");
+  assert.ok(out.includes("<!-- onenote-web-paste: https://example.com -->"), "marker kept");
+  assert.ok(out.includes('<span style="color:maroon">EXEC</span>'), "raw paste kept verbatim");
+  assert.doesNotMatch(out, /```dm|```html/, "paste not fenced as code");
+  // marked scope never touches plain text anyway
+  const outMarked = await detectCodeLanguages(md, { scope: "marked" });
+  assert.equal(outMarked, md);
 });

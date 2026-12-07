@@ -13,20 +13,23 @@
 // 1.0.23): the model spreads probability over 54 classes, so real code's
 // top-1 is typically 0.25–0.96 (C# 0.96, bash 0.67, html 0.79, java 0.33,
 // python 0.28, sql 0.27, json 0.26) while English prose stays ≤ ~0.05.
-// Default threshold is therefore 0.2; use ≥ 0.5 when scope is "all".
+// Default threshold is therefore 0.2; use ≥ 0.5 when scope is "aggressive".
 
-export type CodeLanguageScope = "divs" | "blocks" | "all" | "off";
+/** User-facing detection scopes (see CodeLangOptions.scope). */
+export const CODE_LANGUAGE_SCOPES = ["thorough", "marked", "aggressive", "off"] as const;
+
+export type CodeLanguageScope = (typeof CODE_LANGUAGE_SCOPES)[number];
 
 export interface CodeLangOptions {
   /**
-   * Where to look for code: "divs" (default) tags the fenced blocks the
+   * Where to look for code: "thorough" (default) tags the fenced blocks the
    * renderer produced from OneNote-marked code (monospace blocks, `<pre>`)
    * and additionally tests each plain-text segment (one positioned div in
    * the source HTML) as a single snippet — plain-font pasted code stays
    * unmarked in OneNote, so the model is the only reliable signal; text
    * segments directly adjacent to a fence are skipped (the user already
-   * marked code there — the rest of that div is prose); "blocks" tags only
-   * the fences; "all" (experimental) additionally tests every plain
+   * marked code there — the rest of that div is prose); "marked" tags only
+   * the fences; "aggressive" (experimental) additionally tests every plain
    * paragraph split on blank lines (guarded only by the size gate +
    * confidence — higher false-positive risk); "off" disables detection.
    */
@@ -34,7 +37,7 @@ export interface CodeLangOptions {
   /**
    * Minimum model confidence (0–1) for the top candidate to be tagged.
    * Default 0.2 (see module header for calibration); ≥ 0.5 recommended when
-   * scope is "all".
+   * scope is "aggressive".
    */
   confidence?: number;
   /**
@@ -262,10 +265,44 @@ function isImageLinkLine(line: string): boolean {
   return IMAGE_EMBED_LINE.test(line) || LINK_LINE.test(line);
 }
 
-/** True for blocks made only of image/link embeds (e.g. pasted screenshots) — never code. */
+/** Removes inline HTML comments (e.g. `<!-- onenote-image-alt: … -->`). */
+function stripHtmlComments(s: string): string {
+  return s.replace(/<!--[\s\S]*?-->/g, "");
+}
+
+/** A raw web-paste HTML region emitted by html-to-md (marker comments included). */
+const RAW_PASTE_RE = /<!-- onenote-web-paste:[^\n]*-->[\s\S]*?<!-- \/onenote-web-paste -->/g;
+
+/**
+ * Splits text into raw-paste regions (`raw: true` — passed through untouched)
+ * and plain text. Concatenating all parts reproduces the input exactly.
+ */
+function splitRawPaste(text: string): { raw: boolean; text: string }[] {
+  const out: { raw: boolean; text: string }[] = [];
+  let last = 0;
+  for (const m of text.matchAll(RAW_PASTE_RE)) {
+    if (m.index > last) out.push({ raw: false, text: text.slice(last, m.index) });
+    out.push({ raw: true, text: m[0] });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push({ raw: false, text: text.slice(last) });
+  return out;
+}
+
+/**
+ * True for a non-blank line that carries no testable text — an image embed,
+ * link, bare URL or HTML comment, possibly combined (e.g. `![](…) <!-- … -->`).
+ */
+function isNonCodeLine(line: string): boolean {
+  if (!line.trim()) return false; // blank lines stay neutral separators
+  const rest = stripHtmlComments(line).trim();
+  return rest === "" || isImageLinkLine(rest);
+}
+
+/** True for blocks made only of image/link embeds or comments (e.g. pasted screenshots) — never code. */
 function isImageLinkOnly(text: string): boolean {
   const lines = text.split("\n").filter((l) => l.trim() !== "");
-  return lines.length > 0 && lines.every(isImageLinkLine);
+  return lines.length > 0 && lines.every(isNonCodeLine);
 }
 
 interface Segment {
@@ -354,17 +391,17 @@ async function detectOne(
 
 /**
  * Tags code blocks in a rendered Markdown document with their language.
- * Scope "divs" (default): fenced blocks without a language tag, plus each
- * plain-text segment (one positioned div) tested as a whole — segments
- * adjacent to a fence are left alone. Scope "blocks": fences only.
- * Scope "all" (experimental): additionally every plain paragraph split on
- * blank lines. Scope "off": returns the input unchanged.
+ * Scope "thorough" (default): fenced blocks without a language tag, plus
+ * each plain-text segment (one positioned div) tested as a whole — segments
+ * adjacent to a fence are left alone. Scope "marked": fences only.
+ * Scope "aggressive" (experimental): additionally every plain paragraph
+ * split on blank lines. Scope "off": returns the input unchanged.
  */
 export async function detectCodeLanguages(
   md: string,
   opts: CodeLangOptions = {},
 ): Promise<string> {
-  const scope = opts.scope ?? "divs";
+  const scope = opts.scope ?? "thorough";
   if (scope === "off" || !md) return md;
   const confidence = opts.confidence ?? 0.2;
   // this is a converter TO Markdown — tagging a block "markdown" is never
@@ -394,20 +431,24 @@ export async function detectCodeLanguages(
       parts.push([fence + (tag ?? ""), ...(seg.content ?? []), fence].join("\n"));
       continue;
     }
-    if (scope === "divs") {
+    if (scope === "thorough") {
       // One positioned div arrives as one chunk between `---` separators
       // (the page title heading may sit at the start of the first chunk).
       // Each chunk is tested as a single snippet — blank lines inside a
       // paste are part of the code. Segments adjacent to a fence are
       // skipped: the user already marked code inside that div, the rest
-      // is prose.
+      // is prose. Raw web-paste HTML regions (marker comments) pass through
+      // untouched — they are rendered as HTML by the viewer, never code here.
       const adjacentFence = merged[idx - 1]?.kind === "fence" || merged[idx + 1]?.kind === "fence";
       const original = seg.lines.join("\n");
-      const chunks = original.split(/^---[ \t]*$/m);
-      let changed = false;
-      const renderedChunks = await Promise.all(
-        chunks.map(async (chunk) => {
-          if (adjacentFence) return chunk;
+      const renderedRegions = await Promise.all(
+        splitRawPaste(original).map(async (region) => {
+          if (region.raw) return region.text;
+          const chunks = region.text.split(/^---[ \t]*$/m);
+          let changed = false;
+          const renderedChunks = await Promise.all(
+            chunks.map(async (chunk) => {
+              if (adjacentFence) return chunk;
           const lines = chunk.split("\n");
           let h = 0;
           while (h < lines.length && /^#{1,6}\s/.test(lines[h])) h++;
@@ -424,7 +465,7 @@ export async function detectCodeLanguages(
           let inEmbed = false;
           let seenText = false;
           for (const line of lines.slice(h)) {
-            let link = inEmbed || isImageLinkLine(line);
+            let link = inEmbed || isNonCodeLine(line);
             if (!link && /^\s*!\[/.test(line)) {
               inEmbed = true; // image embed whose alt text spans lines
               link = true;
@@ -437,7 +478,7 @@ export async function detectCodeLanguages(
             }
           }
           if (!textLines.some((l) => l.trim() !== "")) return chunk;
-          const content = rawCodeFromMd(textLines.join("\n")).replace(/^\n+/, "").replace(/\n+$/, "");
+          const content = rawCodeFromMd(stripHtmlComments(textLines.join("\n"))).replace(/^\n+/, "").replace(/\n+$/, "");
           const tag = await detectOne(model, content, confidence, exclude, sqlDialects);
           if (!tag) return chunk;
           changed = true;
@@ -449,16 +490,19 @@ export async function detectCodeLanguages(
             ...(trailLinks.length ? [trailLinks.join("\n")] : []),
           ].filter((s) => s !== "");
           return pieces.join("\n\n");
+            }),
+          );
+          return changed ? renderedChunks.join("\n\n---\n\n") : region.text;
         }),
       );
-      parts.push(changed ? renderedChunks.join("\n\n---\n\n") : original);
+      parts.push(renderedRegions.join(""));
       continue;
     }
     // plain-text segment: split into blocks on blank lines
     const blocks = seg.lines.join("\n").split(/\n{2,}/);
     const rendered: string[] = [];
-    if (scope === "all") {
-      // Scope "all" (experimental): test every plain paragraph individually,
+    if (scope === "aggressive") {
+      // Scope "aggressive" (experimental): test every plain paragraph individually,
       // no pre-filter (guarded only by the size gate + confidence — higher
       // false-positive risk).
       for (const block of blocks) {
@@ -470,7 +514,7 @@ export async function detectCodeLanguages(
         const indented = nonEmpty.every((l) => /^(?: {4,}|\t)/.test(l));
         if (indented && nonEmpty.length >= 2) {
           const content = rawCodeFromMd(
-            block.split("\n").map((l) => l.replace(/^(?: {4}|\t)/, "")).join("\n"),
+            stripHtmlComments(block).split("\n").map((l) => l.replace(/^(?: {4}|\t)/, "")).join("\n"),
           );
           const tag = await detectOne(model, content, confidence, exclude, sqlDialects);
           rendered.push(tag ? ["```" + tag, content, "```"].join("\n") : block);
@@ -480,7 +524,7 @@ export async function detectCodeLanguages(
           rendered.push(block); // image/link-only block — never code
           continue;
         }
-        const content = rawCodeFromMd(block);
+        const content = rawCodeFromMd(stripHtmlComments(block));
         const tag = await detectOne(model, content, confidence, exclude, sqlDialects);
         rendered.push(tag ? ["```" + tag, content, "```"].join("\n") : block);
       }
@@ -488,10 +532,10 @@ export async function detectCodeLanguages(
       if (joinedAll) parts.push(joinedAll);
       continue;
     }
-    // Scope "blocks": plain text passes through unchanged. Only fences the
+    // Scope "marked": plain text passes through unchanged. Only fences the
     // renderer produced from OneNote-marked code (monospace blocks, <pre>)
-    // are tagged (above). Scope "divs" tests whole text segments (above);
-    // scope "all" (experimental) tests plain paragraphs per blank-line block.
+    // are tagged (above). Scope "thorough" tests whole text segments (above);
+    // scope "aggressive" (experimental) tests plain paragraphs per blank-line block.
     parts.push(seg.lines.join("\n"));
   }
   return parts.join("\n\n");

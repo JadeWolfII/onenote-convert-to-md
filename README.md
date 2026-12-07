@@ -78,7 +78,7 @@ Instead of long flag lists, options can live in a JSON settings file — copy
 | `format.highlightStyle` | `mark` \| `color` | `mark` | highlights as `==text==` or `<mark style="background-color:…">` |
 | `export.onConflict` | `skip` \| `overwrite` \| `rename` | `skip` | what to do when an output file already exists |
 | `export.dryRun` | boolean | `false` | manifest + diff report, writes nothing |
-| `format.codeLanguageDetection` | `divs` \| `blocks` \| `all` \| `off` | `divs` | tag code with the detected language (monospace/`<pre>` fences + whole plain-text divs, ```` ```sql ````); `all` = experimental |
+| `format.codeLanguageDetection` | `thorough` \| `marked` \| `aggressive` \| `off` | `thorough` | tag code with the detected language (monospace/`<pre>` fences + whole plain-text segments, ```` ```sql ````); `aggressive` = experimental |
 | `format.codeLanguageConfidence` | number 0–1 | `0.2` | minimum detection confidence for a language tag |
 | `format.codeLanguageExclude` | array of languages | `["markdown"]` | languages never tagged (never `markdown` by default) |
 | `format.sqlDialects` | boolean | `false` | `sql` fences get sub-dialect tags (`plsql`/`tsql`/…); off by default (Obsidian-safe) |

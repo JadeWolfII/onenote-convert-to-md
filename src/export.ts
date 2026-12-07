@@ -84,13 +84,13 @@ export interface ExportOptions {
   dryRun?: boolean;
   /**
    * Tag code blocks with the programming language via ML detection:
-   * "divs" (default) tags renderer-identified code (OneNote-marked
-   * monospace/`<pre>` blocks) plus whole plain-text divs tested as one
-   * snippet each, "blocks" tags only the renderer-identified fences, "all"
-   * (experimental) also inspects every plain paragraph (use a higher
-   * confidence then), "off" disables.
+   * "thorough" (default) tags renderer-identified code (OneNote-marked
+   * monospace/`<pre>` blocks) plus whole plain-text segments tested as one
+   * snippet each, "marked" tags only the renderer-identified fences,
+   * "aggressive" (experimental) also inspects every plain paragraph (use a
+   * higher confidence then), "off" disables.
    */
-  codeLanguageDetection?: "divs" | "blocks" | "all" | "off";
+  codeLanguageDetection?: "thorough" | "marked" | "aggressive" | "off";
   /**
    * Minimum detection confidence (0–1) for a code block to get a language
    * tag (default: 0.2 — calibrated for the model spreading probability over
@@ -225,6 +225,29 @@ function resolveConflict(
   let n = 2;
   while (existsSync(`${stem}-${n}${ext}`)) n++;
   return `${stem}-${n}${ext}`;
+}
+
+/**
+ * Finds `_images/<pageBase>_<n>.<ext>` already on disk (a previous export's
+ * download of the n-th image slot), or null when the directory/file is
+ * missing. Used as a fallback when the Graph download of that slot fails.
+ */
+async function existingImageForSlot(
+  pageDir: string,
+  pageBase: string,
+  n: number,
+): Promise<string | null> {
+  try {
+    const names = await fs.readdir(path.join(pageDir, "_images"));
+    const re = new RegExp(`^${escapeRegExp(pageBase)}_${n}\\.[^.]+$`);
+    return names.find((name) => re.test(name)) ?? null;
+  } catch {
+    return null; // no _images dir yet
+  }
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function baseNameFromUrl(url: string): string {
@@ -531,6 +554,15 @@ export async function exportNotebook(
         images++;
       } catch (err) {
         log(`warning: could not download image ${src}: ${(err as Error).message}`);
+        // Fall back to the file a previous export already saved for this
+        // slot (_images/<page>_<i+1>.<ext>) — a local image that renders
+        // beats the authenticated Graph URL, which is dead in a viewer.
+        const existing = await existingImageForSlot(pageDir, pageBase, i + 1);
+        if (existing) {
+          pageState.usedImages.add(existing);
+          imagePaths.set(src, encodeMdPath(`_images/${existing}`));
+          log(`warning: using existing _images/${existing} for that image instead`);
+        }
       }
     }
 
@@ -591,7 +623,7 @@ export async function exportNotebook(
     // Async post-pass: tag bare code fences with the detected language.
     // Best-effort: if the detection model cannot load (e.g. bundled
     // extension without the model files), warn once and keep bare fences.
-    const codeScope = opts.codeLanguageDetection ?? "divs";
+    const codeScope = opts.codeLanguageDetection ?? "thorough";
     if (codeScope !== "off") {
       let warnedCodeLang = false;
       body = (

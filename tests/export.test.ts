@@ -685,7 +685,7 @@ test("codeLanguageDetection tags a monospace code block in the written page; \"o
     },
   };
 
-  const r1 = await exportNotebook(api, { notebook: "nb-1", outDir, codeLanguageDetection: "blocks" });
+  const r1 = await exportNotebook(api, { notebook: "nb-1", outDir, codeLanguageDetection: "marked" });
   const md1 = await fs.readFile(path.join(r1.notebookDir, "S", "Code page.md"), "utf8");
   assert.match(md1, /```sql\n/);
 
@@ -730,4 +730,37 @@ test("debugSource writes the raw page HTML to _source/<page>.html; dry-run lists
   const r3 = await exportNotebook(mkApi(rawHtml), { notebook: "nb-1", outDir: dir3, debugSource: true, dryRun: true });
   assert.ok(r3.manifest!.some((m) => m.kind === "source" && m.file === "S/_source/Code page.html"));
   await assert.rejects(fs.stat(path.join(dir3, "NB"))); // dry-run writes nothing
+});
+
+test("failed image download falls back to an existing _images/<page>_<n>.* file instead of the Graph URL", async (t) => {
+  const imgHtml = '<p>text</p><p><img src="https://graph.example/r1/content" alt="shot"/></p>';
+  const mkFailingApi = (html: string): OneNoteApi => ({
+    listNotebooks: async () => [{ id: "nb-1", displayName: "NB" }],
+    listSections: async () => [{ id: "s-1", displayName: "S" }],
+    listSectionGroups: async () => [],
+    listChildSectionGroups: async () => [],
+    listSectionsInGroup: async () => [],
+    listPages: async () => [{ id: "p-1", title: "Imgpage" }],
+    getPageHtml: async () => html,
+    fetchResource: async () => {
+      throw new Error("resource gone");
+    },
+  });
+
+  // with a pre-existing local image from a previous export: referenced locally
+  const dir1 = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-imgfallback-"));
+  t.after(async () => fs.rm(dir1, { recursive: true, force: true }));
+  await fs.mkdir(path.join(dir1, "NB", "S", "_images"), { recursive: true });
+  await fs.writeFile(path.join(dir1, "NB", "S", "_images", "Imgpage_1.png"), Buffer.from([0x89, 0x50]));
+  const r1 = await exportNotebook(mkFailingApi(imgHtml), { notebook: "nb-1", outDir: dir1 });
+  const md1 = await fs.readFile(path.join(r1.notebookDir, "S", "Imgpage.md"), "utf8");
+  assert.match(md1, /!\[[^\]]*\]\(_images\/Imgpage_1\.png\)/, `local fallback referenced:\n${md1}`);
+  assert.doesNotMatch(md1, /graph\.example/);
+
+  // without any pre-existing file: original Graph URL kept (previous behavior)
+  const dir2 = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-imgfallback-none-"));
+  t.after(async () => fs.rm(dir2, { recursive: true, force: true }));
+  const r2 = await exportNotebook(mkFailingApi(imgHtml), { notebook: "nb-1", outDir: dir2 });
+  const md2 = await fs.readFile(path.join(r2.notebookDir, "S", "Imgpage.md"), "utf8");
+  assert.match(md2, /!\[[^\]]*\]\(https:\/\/graph\.example\/r1\/content\)/);
 });

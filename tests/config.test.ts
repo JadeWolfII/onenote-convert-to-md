@@ -104,11 +104,11 @@ test("code-language settings parse and validate", async (t) => {
   const file = path.join(dir, "s.json");
   await fs.writeFile(
     file,
-    JSON.stringify({ codeLanguageDetection: "all", codeLanguageConfidence: 0.5 }),
+    JSON.stringify({ codeLanguageDetection: "aggressive", codeLanguageConfidence: 0.5 }),
   );
   const { config, warnings } = await loadConfigFile(file, true);
   assert.deepEqual(warnings, []);
-  assert.equal(config.codeLanguageDetection, "all");
+  assert.equal(config.codeLanguageDetection, "aggressive");
   assert.equal(config.codeLanguageConfidence, 0.5);
 });
 
@@ -163,7 +163,7 @@ test("grouped schema: all groups parse into the flat config", async (t) => {
     export: { notebook: "Work", all: true, outDir: "./e", sections: ["A", "B"], onConflict: "rename", dryRun: true },
     format: {
       frontmatter: false, noteNameAsTitle: false, importYamlProperties: false,
-      linkStyle: "wikilinks", highlightStyle: "color", codeLanguageDetection: "all",
+      linkStyle: "wikilinks", highlightStyle: "color", codeLanguageDetection: "aggressive",
       codeLanguageConfidence: 0.5, codeLanguageExclude: ["markdown", "sql"],
     },
     debug: { saveSourceHtmlFiles: 1 },
@@ -175,7 +175,7 @@ test("grouped schema: all groups parse into the flat config", async (t) => {
     clientId: "abc-123",
     notebook: "Work", all: true, outDir: "./e", sections: ["A", "B"], onConflict: "rename", dryRun: true,
     frontmatter: false, noteNameAsTitle: false, importYamlProperties: false,
-    linkStyle: "wikilinks", highlightStyle: "color", codeLanguageDetection: "all",
+    linkStyle: "wikilinks", highlightStyle: "color", codeLanguageDetection: "aggressive",
     codeLanguageConfidence: 0.5, codeLanguageExclude: ["markdown", "sql"],
     debugSource: true,
     outToSourceParent: true,

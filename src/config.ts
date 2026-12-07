@@ -13,7 +13,7 @@
 //                  "sections": [], "onConflict": "skip", "dryRun": false },
 //     "format":  { "frontmatter": true, "noteNameAsTitle": true,
 //                  "importYamlProperties": true, "linkStyle": "relative",
-//                  "highlightStyle": "mark", "codeLanguageDetection": "divs",
+//                  "highlightStyle": "mark", "codeLanguageDetection": "thorough",
 //                  "codeLanguageConfidence": 0.2, "codeLanguageExclude": ["markdown"] },
 //     "debug":   { "saveSourceHtmlFiles": false },
 //     "convert": { "outToSourceParent": false }
@@ -59,13 +59,13 @@ export interface ConfigFile {
    */
   importYamlProperties?: boolean;
   /**
-   * Tag code blocks with the detected programming language: "divs"
-   * (default — renderer-identified code blocks plus whole plain-text divs,
-   * each tested as one snippet) | "blocks" (only identified code blocks) |
-   * "all" (experimental — also plain paragraphs split on blank lines, use a
-   * higher codeLanguageConfidence) | "off".
+   * Tag code blocks with the detected programming language: "thorough"
+   * (default — renderer-identified code blocks plus whole plain-text
+   * segments, each tested as one snippet) | "marked" (only identified code
+   * blocks) | "aggressive" (experimental — also plain paragraphs split on
+   * blank lines, use a higher codeLanguageConfidence) | "off".
    */
-  codeLanguageDetection?: "divs" | "blocks" | "all" | "off";
+  codeLanguageDetection?: "thorough" | "marked" | "aggressive" | "off";
   /**
    * Minimum ML confidence (0–1) for a code block to get a language tag
    * (default: 0.2, calibrated for the detection model).
@@ -104,7 +104,7 @@ const ENUMS: Record<string, readonly string[]> = {
   linkStyle: ["relative", "wikilinks"],
   highlightStyle: ["mark", "color"],
   onConflict: ["skip", "overwrite", "rename"],
-  codeLanguageDetection: ["divs", "blocks", "all", "off"],
+  codeLanguageDetection: ["thorough", "marked", "aggressive", "off"],
 };
 /** Numeric keys validated to be a finite number (optionally range-checked below). */
 const NUMBER_KEYS = ["codeLanguageConfidence"] as const;

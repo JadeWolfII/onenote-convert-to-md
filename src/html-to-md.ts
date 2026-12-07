@@ -45,6 +45,91 @@ interface Text {
   text: string;
 }
 
+/**
+ * OneNote stores the picture's OCR text in the img alt attribute (usually
+ * prefixed "Machine generated alternative text:", sometimes a bare dump).
+ * It is search metadata, not a caption: multi-line or long (>100 chars)
+ * alt text is treated as OCR.
+ */
+function isOcrAlt(alt: string): boolean {
+  const t = alt.trim();
+  if (/^machine generated alternative text/i.test(t)) return true;
+  return t.includes("\n") || t.length > 100;
+}
+
+/** Makes OCR text safe for a single-line HTML comment (keeps it searchable). */
+function htmlCommentText(text: string): string {
+  return text
+    .replace(/\r?\n/g, "\\n") // one line — a blank line would split the paragraph
+    .replace(/-->/g, "- ->"); // must not terminate the comment early
+}
+
+/**
+ * A web page pasted into OneNote carries a citation `<cite>From &lt;url&gt;</cite>`
+ * (gray #595959 text). Returns the cited URL when the element contains such a
+ * cite, else null. Used to keep pasted web content as raw HTML (rendered by
+ * the Markdown viewer with its original colors) instead of flattening it to
+ * text that code detection would mis-tag.
+ */
+function webPasteUrl(el: Element): string | null {
+  let url: string | null = null;
+  const walk = (node: Element): boolean => {
+    if (node.name === "cite" && /^From\s*</.test(rawText(node).trim())) {
+      const a = node.children.find(
+        (c): c is Element => c.type === "element" && c.name === "a",
+      );
+      url = a?.attrs["href"] ?? rawText(node).replace(/^From\s*</, "").replace(/>\s*$/, "").trim();
+      return true;
+    }
+    return node.children.some((c) => c.type === "element" && walk(c));
+  };
+  walk(el);
+  return url;
+}
+
+const VOID_ELEMENTS = new Set(["br", "hr", "img", "input", "meta", "link", "area", "base", "col", "embed", "source", "track", "wbr"]);
+
+function serializeNode(node: Node): string {
+  if (node.type === "text") {
+    return node.text
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      // re-encode as the proper entity (renders identically to the source page)
+      .replace(/\u00a0/g, "&nbsp;")
+      // OneNote's U+FFFC is a soft line break in pasted content — keep the
+      // line structure of the raw text instead of flattening it to a space
+      .replace(/\ufffc/g, "\n")
+      .replace(/\ufeff/g, "");
+  }
+  const attrs = Object.entries(node.attrs)
+    .map(([k, v]) => ` ${k}="${v.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"`)
+    .join("");
+  if (VOID_ELEMENTS.has(node.name)) return `<${node.name}${attrs}>`;
+  return `<${node.name}${attrs}>${node.children.map(serializeNode).join("")}</${node.name}>`;
+}
+
+/** Neutralizes active content in pasted web HTML (viewers render it as HTML). */
+function sanitizeWebPaste(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script\s*>/gi, "")
+    .replace(/<style[\s\S]*?<\/style\s*>/gi, "")
+    .replace(/\son\w+\s*=\s*"[^"]*"/gi, "")
+    .replace(/((?:href|src)\s*=\s*")([^"]*)(")/gi, (m, pre: string, val: string, close: string) =>
+      /javascript:/i.test(val) ? `${pre}#${close}` : m,
+    );
+}
+
+/**
+ * Raw-HTML rendering of a web-pasted block, wrapped in marker comments:
+ * invisible in the rendered page, and code-language detection skips the
+ * region (thorough/marked scopes) so the paste is not mis-tagged as code.
+ */
+function webPasteMd(el: Element, url: string): string {
+  const raw = sanitizeWebPaste(serializeNode(el));
+  return `\n\n<!-- onenote-web-paste: ${htmlCommentText(url)} -->\n${raw}\n<!-- /onenote-web-paste -->\n\n`;
+}
+
 type Node = Element | Text;
 
 const VOID = new Set([
@@ -69,8 +154,47 @@ const BLOCK = new Set([
   "body", "html", "#root",
 ]);
 
+/**
+ * Named HTML entities (the HTML 4.01 set: Latin-1 supplement, symbols,
+ * Greek and punctuation) — decoded wherever they appear, so pasted web HTML
+ * and OneNote markup decode consistently.
+ */
 const NAMED_ENTITIES: Record<string, string> = {
-  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
+  quot: '"', amp: "&", apos: "'", lt: "<", gt: ">",
+  OElig: "Œ", oelig: "œ", Scaron: "Š", scaron: "š", Yuml: "Ÿ", fnof: "ƒ",
+  circ: "ˆ", tilde: "˜",
+  ensp: " ", emsp: " ", thinsp: " ", zwnj: "‌", zwj: "‍", lrm: "‎", rlm: "‏",
+  ndash: "–", mdash: "—", lsquo: "‘", rsquo: "’", sbquo: "‚",
+  ldquo: "“", rdquo: "”", bdquo: "„", dagger: "†", Dagger: "‡",
+  bull: "•", hellip: "…", permil: "‰", prime: "′", Prime: "″",
+  lsaquo: "‹", rsaquo: "›", oline: "‾", frasl: "⁄", euro: "€",
+  trade: "™", larr: "←", uarr: "↑", rarr: "→", darr: "↓", harr: "↔",
+  crarr: "↵", lArr: "⇐", uArr: "⇑", rArr: "⇒", dArr: "⇓", hArr: "⇔",
+  forall: "∀", part: "∂", exist: "∃", empty: "∅", nabla: "∇", isin: "∈",
+  notin: "∉", ni: "∋", prod: "∏", sum: "∑", minus: "−", lowast: "∗",
+  radic: "√", prop: "∝", infin: "∞", ang: "∠", and: "∧", or: "∨",
+  cap: "∩", cup: "∪", int: "∫", there4: "∴", sim: "∼", cong: "≅",
+  asymp: "≈", ne: "≠", equiv: "≡", le: "≤", ge: "≥", sub: "⊂", sup: "⊃",
+  nsub: "⊄", sube: "⊆", supe: "⊇", oplus: "⊕", otimes: "⊗", perp: "⊥",
+  sdot: "⋅", lceil: "⌈", rceil: "⌉", lfloor: "⌊", rfloor: "⌋",
+  lang: "⟨", rang: "⟩", loz: "◊", spades: "♠", clubs: "♣", hearts: "♥", diams: "♦",
+  nbsp: "\u00a0", iexcl: "¡", cent: "¢", pound: "£", curren: "¤", yen: "¥",
+  brvbar: "¦", sect: "§", uml: "¨", copy: "©", ordf: "ª", laquo: "«",
+  not: "¬", shy: "\u00ad", reg: "®", macr: "¯", deg: "°", plusmn: "±",
+  sup2: "²", sup3: "³", acute: "´", micro: "µ", para: "¶", middot: "·",
+  cedil: "¸", sup1: "¹", ordm: "º", raquo: "»", frac14: "¼", frac12: "½",
+  frac34: "¾", iquest: "¿",
+  Agrave: "À", Aacute: "Á", Acirc: "Â", Atilde: "Ã", Auml: "Ä", Aring: "Å",
+  AElig: "Æ", Ccedil: "Ç", Egrave: "È", Eacute: "É", Ecirc: "Ê", Euml: "Ë",
+  Igrave: "Ì", Iacute: "Í", Icirc: "Î", Iuml: "Ï", ETH: "Ð", Ntilde: "Ñ",
+  Ograve: "Ò", Oacute: "Ó", Ocirc: "Ô", Otilde: "Õ", Ouml: "Ö", times: "×",
+  Oslash: "Ø", Ugrave: "Ù", Uacute: "Ú", Ucirc: "Û", Uuml: "Ü", Yacute: "Ý",
+  THORN: "Þ", szlig: "ß", agrave: "à", aacute: "á", acirc: "â", atilde: "ã",
+  auml: "ä", aring: "å", aelig: "æ", ccedil: "ç", egrave: "è", eacute: "é",
+  ecirc: "ê", euml: "ë", igrave: "ì", iacute: "í", icirc: "î", iuml: "ï",
+  eth: "ð", ntilde: "ñ", ograve: "ò", oacute: "ó", ocirc: "ô", otilde: "õ",
+  ouml: "ö", divide: "÷", oslash: "ø", ugrave: "ù", uacute: "ú", ucirc: "û",
+  uuml: "ü", yacute: "ý", thorn: "þ", yuml: "ÿ",
 };
 
 /**
@@ -531,12 +655,16 @@ function render(node: Node, opts: MdOptions): string {
     case "img": {
       const src = el.attrs["src"] ?? "";
       // OneNote fills alt with OCR output ("Machine generated alternative
-      // text: …") — that is noise, not a real caption: drop it.
+      // text: …", or a bare multi-line/long dump without the prefix) — that
+      // is search metadata, not a real caption: keep it in an invisible HTML
+      // comment next to the image instead of the visible alt text.
       const rawAlt = el.attrs["alt"] ?? "";
-      const alt = /^machine generated alternative text/i.test(rawAlt.trim()) ? "" : rawAlt;
-      if (!src) return alt ? escapeMd(alt) : "";
+      const meta = isOcrAlt(rawAlt) ? rawAlt.trim() : "";
+      const alt = meta ? "" : rawAlt;
+      const comment = meta ? ` <!-- onenote-image-alt: ${htmlCommentText(meta)} -->` : "";
+      if (!src) return alt ? escapeMd(alt) + comment : comment.trim() ? comment.trim() : "";
       const resolved = opts.imageResolver?.(src, alt);
-      return resolved ?? `![${alt}](${src})`;
+      return (resolved ?? `![${alt}](${src})`) + comment;
     }
     case "a": {
       const href = el.attrs["href"] ?? "";
@@ -587,6 +715,10 @@ function render(node: Node, opts: MdOptions): string {
   const positioned = /position\s*:\s*(absolute|fixed)/i.test(el.attrs["style"] ?? "");
   if (positioned) {
     if (isMonoBlock(el)) return monoBlockMd(el);
+    // Web page pasted into OneNote (has a "From <url>" cite): keep the raw
+    // HTML so the Markdown viewer renders it with its original styling.
+    const pasteUrl = webPasteUrl(el);
+    if (pasteUrl !== null) return webPasteMd(el, pasteUrl);
     const inner = blockInner(el, opts);
     // A block that contains only attachment cross-links adds nothing — the
     // trailing "## Attachments" section already lists them.
@@ -595,6 +727,8 @@ function render(node: Node, opts: MdOptions): string {
   }
   if (BLOCK.has(el.name)) {
     if (el.name !== "pre" && isMonoBlock(el)) return monoBlockMd(el);
+    const pasteUrl = webPasteUrl(el);
+    if (pasteUrl !== null) return webPasteMd(el, pasteUrl);
     const inner = blockInner(el, opts);
     if (ATTACHMENT_LINK_ONLY.test(inner)) return "";
     // a paragraph with only whitespace/&nbsp; content is an intentional blank

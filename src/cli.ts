@@ -17,6 +17,7 @@ import { GraphClient } from "./graph/client.ts";
 import { exportNotebook, exportNotebooks } from "./export.ts";
 import { convertSourceHtml, resolveConvertOutFile } from "./local-convert.ts";
 import { loadConfigFile, DEFAULT_CONFIG_PATH } from "./config.ts";
+import { CODE_LANGUAGE_SCOPES } from "./code-lang.ts";
 import { parseArgs } from "./args.ts";
 
 const USAGE = `Usage:
@@ -41,7 +42,7 @@ Options (both "--flag value" and "--flag=value" forms work):
   --frontmatter / --no-frontmatter   YAML frontmatter per page (default: on)
   --link-style     relative (default) | wikilinks — internal page link style
   --highlight-style  mark (default) | color — how highlights are rendered
-  --code-language-detection  divs (default) | blocks | all (experimental) | off — tag code with the detected language (divs: marked code + whole plain-text divs; blocks: marked code fences only)
+  --code-language-detection  thorough (default) | marked | aggressive (experimental) | off — tag code with the detected language (thorough: marked code + whole plain-text segments; marked: marked code fences only)
   --code-language-confidence 0–1 (default 0.2) — minimum confidence for a language tag
   --code-language-exclude    comma-separated languages never tagged (default: markdown)
   --sql-dialects / --no-sql-dialects   refine sql fences to plsql/tsql/… (default: off — plain sql)
@@ -60,7 +61,7 @@ form still works; "debugSource" warns to use debug.saveSourceHtmlFiles):
              onConflict ("skip" | "overwrite" | "rename"), dryRun
   "format":  frontmatter, noteNameAsTitle, importYamlProperties,
              linkStyle ("relative" | "wikilinks"), highlightStyle ("mark" | "color"),
-             codeLanguageDetection ("divs" | "blocks" | "all" (experimental) | "off"),
+             codeLanguageDetection ("thorough" | "marked" | "aggressive" (experimental) | "off"),
              codeLanguageConfidence (0–1), codeLanguageExclude (string[]),
              sqlDialects (boolean — sub-dialect tags for sql; default off)
   "debug":   saveSourceHtmlFiles (true/false or 1/0 — also saves raw page HTML)
@@ -132,7 +133,7 @@ async function main(): Promise<void> {
   const highlightStyle = enumArg(args.highlightStyle ?? config.highlightStyle, ["mark", "color"], "--highlight-style");
   const codeLanguageDetection = enumArg(
     args.codeLanguageDetection ?? config.codeLanguageDetection,
-    ["divs", "blocks", "all", "off"],
+    CODE_LANGUAGE_SCOPES,
     "--code-language-detection",
   );
   const confRaw = args.codeLanguageConfidence ?? config.codeLanguageConfidence?.toString();

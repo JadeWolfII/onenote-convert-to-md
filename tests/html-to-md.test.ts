@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { encodeMdPath, extractAttachmentLinks, extractImageSrcs, extractTags, htmlToMd } from "../src/html-to-md.ts";
+import { decodeEntities, encodeMdPath, extractAttachmentLinks, extractImageSrcs, extractTags, htmlToMd } from "../src/html-to-md.ts";
 
 test("headings, paragraph and inline formatting", () => {
   const html = `<html><head><title>T</title></head><body>
@@ -40,13 +40,37 @@ test("links", () => {
   assert.equal(htmlToMd(html), "See [the docs](https://example.com/page).");
 });
 
-test("OCR alt text (\"Machine generated alternative text\") is dropped", () => {
+test("OCR alt text moves to an invisible HTML comment; a real caption stays as alt", () => {
   const ocr = `Machine generated alternative text: company pc (2FR) ompany METSABOARD ...`;
   const html = `<p><img src="https://graph.example/r1/content" alt="${ocr}"/> <img src="https://graph.example/r2/content" alt="real caption"/></p>`;
   const md = htmlToMd(html, {
     imageResolver: (src, alt) => `![${alt}](_images/x.png)`,
   });
-  assert.equal(md, "![](_images/x.png) ![real caption](_images/x.png)");
+  assert.equal(
+    md,
+    `![](_images/x.png) <!-- onenote-image-alt: ${ocr} --> ![real caption](_images/x.png)`,
+  );
+});
+
+test("long/multi-line alt without the OCR prefix is treated as metadata too", () => {
+  const longAlt = "web.config - Notepad " + "x".repeat(120);
+  const multiAlt = "line one\nline two";
+  const md = htmlToMd(
+    `<p><img src="a.png" alt="${longAlt}"/> <img src="b.png" alt="${multiAlt}"/> <img src="c.png" alt="short"/></p>`,
+  );
+  assert.equal(
+    md,
+    `![](a.png) <!-- onenote-image-alt: ${longAlt} --> ![](b.png) <!-- onenote-image-alt: line one\\nline two --> ![short](c.png)`,
+  );
+});
+
+test("OCR comment is single-line and cannot terminate early", () => {
+  const nasty = "line1\nline2 --> <script>alert(1)</script>";
+  const md = htmlToMd(`<p><img src="a.png" alt="${nasty.replace(/\n/g, "\\n")}\nmore --> tail"/></p>`);
+  assert.equal(md, '![](a.png) <!-- onenote-image-alt: line1\\nline2 - -> <script>alert(1)</script>\\nmore - -> tail -->');
+  // the emitted comment must not contain a raw --> before its end
+  const emitted = md.slice(md.indexOf("<!--"));
+  assert.equal(emitted.indexOf("-->"), emitted.length - 3);
 });
 
 test("images use the resolver and fall back to the original src", () => {
@@ -211,12 +235,12 @@ test("case_9: <img> nested directly in <ul> is not lost", () => {
   const html = `<ul><img src="https://graph.example/resources/abc/$value" alt="Machine generated alternative text: OCR junk" /><li>TESTSERVER01</li><li><br /></li></ul>`;
   assert.equal(
     htmlToMd(html, { imageResolver: () => "![](local.png)" }),
-    "![](local.png)\n- TESTSERVER01\n-",
+    "![](local.png) <!-- onenote-image-alt: Machine generated alternative text: OCR junk -->\n- TESTSERVER01\n-",
   );
-  // without a resolver the remote src is kept (OCR alt still dropped)
+  // without a resolver the remote src is kept (OCR alt still moved to the comment)
   assert.equal(
     htmlToMd(`<ul><img src="x.png" alt="Machine generated alternative text: OCR" /><li>a</li></ul>`),
-    "![](x.png)\n- a",
+    "![](x.png) <!-- onenote-image-alt: Machine generated alternative text: OCR -->\n- a",
   );
 });
 
@@ -487,4 +511,51 @@ test("a plain-font div with a link renders as normal paragraphs (link becomes a 
   const md = htmlToMd(html);
   assert.doesNotMatch(md, /```/);
   assert.match(md, /http:\/\/example\.com\/svc/);
+});
+
+test("web-pasted block (From <url> cite) is emitted as raw HTML between marker comments", () => {
+  const html =
+    `<div style="position:absolute;top:10pt"><p><span style="color:#2a2a2a">Pasted <b>text</b></span></p>` +
+    `<p><cite style="color:#595959">From &lt;<a href="https://example.com/page">https://example.com/page</a>&gt;</cite></p></div>` +
+    `<div style="position:absolute;top:200pt"><p>Normal note text</p></div>`;
+  const md = htmlToMd(html);
+  assert.match(md, /<!-- onenote-web-paste: https:\/\/example\.com\/page -->\n<div style="position:absolute;top:10pt">/);
+  assert.match(md, /<span style="color:#2a2a2a">Pasted <b>text<\/b><\/span>/);
+  assert.match(md, /<cite style="color:#595959">From &lt;<a href="https:\/\/example\.com\/page">https:\/\/example\.com\/page<\/a>&gt;<\/cite>/);
+  assert.match(md, /<!-- \/onenote-web-paste -->/);
+  // the normal block is unaffected and stays outside the paste region
+  assert.ok(md.indexOf("Normal note text") > md.indexOf("<!-- /onenote-web-paste -->"));
+});
+
+test("web-paste raw HTML is sanitized: script/style blocks, on*= handlers, javascript: URLs", () => {
+  const html =
+    `<div><p><span style="color:red">x</span></p>` +
+    `<script>alert(1)</script><style>body{}</style>` +
+    `<a href="javascript:evil()" onclick="evil()">click</a>` +
+    `<a href="http://javascript:evil2()">click2</a>` +
+    `<cite>From &lt;<a href="https://example.com">https://example.com</a>&gt;</cite></div>`;
+  const md = htmlToMd(html);
+  assert.doesNotMatch(md, /script>alert|body\{\}/i);
+  assert.doesNotMatch(md, /onclick/i);
+  assert.doesNotMatch(md, /javascript:/i);
+  assert.match(md, /<a href="#">click<\/a>/);
+  assert.match(md, /<a href="#">click2<\/a>/);
+  // colors survive
+  assert.match(md, /<span style="color:red">x<\/span>/);
+});
+
+test("decodeEntities covers the HTML4 named set and numeric refs", () => {
+  assert.equal(decodeEntities("&scaron;&Scaron;&hellip;&euro;&mdash;&copy;"), "šŠ…€—©");
+  assert.equal(decodeEntities("&#39;&#160;&#x2019;"), "'\u00a0’");
+  assert.equal(decodeEntities("&#x160;"), "Š");
+  assert.equal(decodeEntities("&unknown; &#xZZ;"), "&unknown; &#xZZ;"); // left as-is
+});
+test("web-paste raw HTML: entities decoded, FFFC becomes a newline, nbsp kept as &nbsp;", () => {
+  const html =
+    `<div><p><span>it&#39;s&#160;fine&#xFFFC;done &scaron;koda</span></p>` +
+    `<cite>From &lt;<a href="https://example.com">https://example.com</a>&gt;</cite></div>`;
+  const md = htmlToMd(html);
+  assert.ok(md.includes("it's&nbsp;fine\ndone škoda"), `serialized text:\n${md}`);
+  assert.ok(!md.includes("￼"), "FFFC placeholder gone");
+  assert.ok(!md.includes("&#39;") && !md.includes("&#xFFFC;"), "no raw numeric refs left");
 });
