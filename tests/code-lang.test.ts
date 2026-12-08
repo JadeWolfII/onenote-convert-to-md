@@ -106,12 +106,10 @@ test("a too-high confidence threshold leaves fences untagged", async () => {
   assert.equal(out, md);
 });
 
-test("default confidence is 0.3 — a low-scoring language (python ~0.28) stays untagged without an explicit threshold", async () => {
+test("default confidence is 0.2 — python (~0.28) is tagged without an explicit threshold", async () => {
   const md = `\`\`\`\n${PYTHON}\n\`\`\``;
   const out = await detectCodeLanguages(md, { scope: "marked" });
-  assert.equal(out, md, "python scores ~0.28 < 0.3 default, so no tag");
-  const tagged = await detectCodeLanguages(md, { scope: "marked", confidence: 0.2 });
-  assert.match(tagged, /```python\n/);
+  assert.match(out, /```python\n/, "python scores ~0.28 ≥ 0.2 default, so it is tagged");
 });
 
 test("tiny snippets are left untagged (no guessing on short input)", async () => {
@@ -228,12 +226,11 @@ test("scope marked leaves plain `---` separators and paragraphs untouched", asyn
   assert.equal(await detectCodeLanguages(md, { scope: "marked" }), md);
 });
 
-test("default scope is thorough: plain code chunk fenced, prose chunk and marked scope untouched", async () => {
+test("default scope is marked: plain code chunk left alone, thorough fences it on request", async () => {
   const md = `Notes\n\n---\n\n${SQL}`;
   const out = await detectCodeLanguages(md);
-  assert.match(out, /```sql\n/, "default scope fences the code chunk");
-  assert.ok(out.indexOf("Notes") < out.indexOf("```sql"), "prose chunk stays plain");
-  assert.equal(await detectCodeLanguages(md, { scope: "marked" }), md, "marked scope never touches plain text");
+  assert.equal(out, md, "default scope (marked) never touches plain text");
+  assert.match(await detectCodeLanguages(md, { scope: "thorough" }), /```sql\n/, "thorough fences the code chunk on request");
   assert.match(await detectCodeLanguages(md, { scope: "aggressive" }), /```sql\n/);
 });
 

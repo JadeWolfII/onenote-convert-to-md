@@ -170,14 +170,14 @@
             "aggressive",
             "off"
           ],
-          "default": "thorough",
-          "description": "Tag code blocks with the detected language: thorough (default) also tests whole plain-text pastes as one snippet, marked tags only OneNote-marked code blocks, aggressive (experimental) tests every paragraph, off leaves fences bare."
+          "default": "marked",
+          "description": "Tag code blocks with the detected language: marked (default) tags only OneNote-marked code blocks, thorough also tests whole plain-text pastes as one snippet, aggressive (experimental) tests every paragraph, off leaves fences bare."
         },
         "onenoteConvert.codeLanguageConfidence": {
           "type": "number",
           "minimum": 0,
           "maximum": 1,
-          "default": 0.3,
+          "default": 0.2,
           "description": "Minimum ML detection confidence (0–1) for a code block to get a language tag."
         },
         "onenoteConvert.codeLanguageExclude": {

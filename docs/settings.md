@@ -30,7 +30,7 @@ Keys live inside category groups (see the example file):
                "sections": [], "onConflict": "skip", "dryRun": false },
   "format":  { "frontmatter": true, "noteNameAsTitle": true, "importYamlProperties": true,
                "linkStyle": "relative", "highlightStyle": "mark",
-               "codeLanguageDetection": "thorough", "codeLanguageConfidence": 0.3,
+               "codeLanguageDetection": "marked", "codeLanguageConfidence": 0.2,
                "codeLanguageExclude": ["markdown"] },
   "debug":   { "saveSourceHtmlFiles": false },
   "convert": { "outToSourceParent": false }
@@ -80,7 +80,7 @@ CLI flag  >  settings file  >  environment variable  >  built-in default
 | `--link-style <style>` | `format.linkStyle` | `relative` \| `wikilinks` |
 | `--highlight-style <style>` | `format.highlightStyle` | `mark` \| `color` |
 | `--code-language-detection <scope>` | `format.codeLanguageDetection` | `thorough` \| `marked` \| `aggressive` \| `off` |
-| `--code-language-confidence <0–1>` | `format.codeLanguageConfidence` | minimum confidence for a language tag (default `0.3`) |
+| `--code-language-confidence <0–1>` | `format.codeLanguageConfidence` | minimum confidence for a language tag (default `0.2`) |
 | `--code-language-exclude <a,b>` | `format.codeLanguageExclude` | comma-separated languages never tagged (default: `markdown`) |
 | `--sql-dialects` / `--no-sql-dialects` | `format.sqlDialects` | refine `sql` fences to `plsql`/`tsql`/… (default: off — plain `sql`) |
 | `--debug-source` | `debug.saveSourceHtmlFiles` | also save raw OneNote HTML per page to `_source/` (default: off) |
@@ -107,8 +107,8 @@ accept both `--flag value` and `--flag=value`; via npm always put `--` after
 | `format.highlightStyle` | `"mark"` \| `"color"` | `"mark"` | how OneNote highlights are rendered |
 | `export.onConflict` | `"skip"` \| `"overwrite"` \| `"rename"` | `"skip"` | what to do when an output file already exists |
 | `export.dryRun` | boolean | `false` | report what would be exported (manifest + diff), write nothing |
-| `format.codeLanguageDetection` | `"thorough"` \| `"marked"` \| `"aggressive"` \| `"off"` | `"thorough"` | tag code blocks with the detected language (`"aggressive"` = experimental, not recommended) |
-| `format.codeLanguageConfidence` | number 0–1 | `0.3` | minimum detection confidence for a language tag |
+| `format.codeLanguageDetection` | `"marked"` \| `"thorough"` \| `"aggressive"` \| `"off"` | `"marked"` | tag code blocks with the detected language (`"aggressive"` = experimental, not recommended) |
+| `format.codeLanguageConfidence` | number 0–1 | `0.2` | minimum detection confidence for a language tag |
 | `format.codeLanguageExclude` | string[] | `["markdown"]` | languages never tagged (model ids or fence tags); `[]` re-enables all |
 | `format.sqlDialects` | boolean | `false` | refine `sql` fences to sub-dialect tags (`plsql`/`tsql`/…) — off by default because Obsidian only highlights plain `sql` |
 | `debug.saveSourceHtmlFiles` | boolean or 1/0 | `false` | save each page's raw OneNote HTML to `<pageDir>/_source/<page>.html` |
@@ -202,7 +202,7 @@ What happens when an output file already exists on disk (re-export):
 
 Applies to page `.md` files as well as `_images/` / `_attachments/` files.
 
-### `codeLanguageDetection` (default `"thorough"`)
+### `codeLanguageDetection` (default `"marked"`)
 
 Code pasted into OneNote comes through as `<pre>` blocks or monospace-font
 spans (Consolas etc.); both are rendered as fenced code blocks. Plain-font
@@ -213,16 +213,16 @@ using Microsoft's language-detection model (the same one VS Code uses, via
 the `@vscode/vscode-languagedetection` package — the project's only runtime
 dependency):
 
-- `"thorough"` (default) — tag the renderer-identified fences
-  (monospace-font blocks / `<pre>`) **plus** every plain-text chunk tested as
-  a **single snippet**. A chunk is one positioned div in the source HTML,
-  delimited by `---` separators in the rendered Markdown (a leading page-title
-  heading is peeled off first); blank lines inside a paste are kept, so a
-  multi-section script stays one fence. Text directly adjacent to an existing
-  fence is left alone — the user already marked code there, the rest of that
-  div is prose
-- `"marked"` — tag only the fences the renderer identified from the OneNote
-  markup (monospace-font blocks / `<pre>`); plain text is never inspected
+- `"marked"` (default) — tag only the fences the renderer identified from
+  the OneNote markup (monospace-font blocks / `<pre>`); plain text is never
+  inspected
+- `"thorough"` — tag the renderer-identified fences **plus** every
+  plain-text chunk tested as a **single snippet**. A chunk is one positioned
+  div in the source HTML, delimited by `---` separators in the rendered
+  Markdown (a leading page-title heading is peeled off first); blank lines
+  inside a paste are kept, so a multi-section script stays one fence. Text
+  directly adjacent to an existing fence is left alone — the user already
+  marked code there, the rest of that div is prose
 - `"aggressive"` — **experimental, not recommended**: additionally tests **every**
   plain paragraph split on blank lines (guarded only by the size gate +
   confidence). Use a higher `codeLanguageConfidence` here (≥ 0.5), because
@@ -241,14 +241,13 @@ When `format.sqlDialects` is `true` (default `false`) and the model answers
 cannot flip the tag; otherwise the fence stays plain `sql`. Default off
 because Obsidian (and most renderers) only highlight plain `sql`.
 
-### `codeLanguageConfidence` (default `0.3`)
+### `codeLanguageConfidence` (default `0.2`)
 
 Minimum confidence (0–1) for the model's top candidate to be tagged. The
 model spreads probability over 54 languages, so real code's top-1 typically
-measures 0.25–0.96 while prose stays ≤ ~0.05 — 0.3 keeps prose safely out
-while leaving languages scoring below 0.3 (sql ~0.27, python ~0.28,
-json ~0.26) untagged. Snippets below ~3 lines / ~40 chars are never tagged
-(too unreliable to guess).
+measures 0.25–0.96 while prose stays ≤ ~0.05 — 0.2 is calibrated to keep
+both sides safe. Snippets below ~3 lines / ~40 chars are never tagged (too
+unreliable to guess).
 
 ### `codeLanguageExclude` (default `["markdown"]`)
 

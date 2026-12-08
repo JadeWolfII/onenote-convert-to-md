@@ -63,8 +63,8 @@ environment variable; a settings-file `clientId` also works (see below).
 | `--frontmatter` / `--no-frontmatter` | YAML frontmatter per page (default: on) |
 | `--link-style <style>` | `relative` (default) / `wikilinks` — internal page link style |
 | `--highlight-style <style>` | `mark` (default) / `color` — highlight rendering |
-| `--code-language-detection <scope>` | `thorough` (default) / `marked` / `aggressive` (experimental) / `off` — tag code with the detected language (thorough: marked code + whole plain-text segments; marked: marked code fences only) |
-| `--code-language-confidence <0–1>` | minimum confidence for a language tag (default: `0.3`) |
+| `--code-language-detection <scope>` | `marked` (default) / `thorough` / `aggressive` (experimental) / `off` — tag code with the detected language (marked: marked code fences only; thorough: marked code + whole plain-text segments) |
+| `--code-language-confidence <0–1>` | minimum confidence for a language tag (default: `0.2`) |
 | `--code-language-exclude <a,b>` | comma-separated languages never tagged (default: `markdown`) |
 | `--sql-dialects` / `--no-sql-dialects` | refine `sql` fences to `plsql`/`tsql`/… (default: off) |
 | `--debug-source` | save each page's raw OneNote HTML to `<pageDir>/_source/<page>.html` (default: off) |
@@ -148,8 +148,8 @@ cp onenote-convert-md.example.json .onenote-convert-md.json   # then edit
 | `format.highlightStyle` | `"mark"` \| `"color"` | `"mark"` | `--highlight-style` | highlights as `==text==`, or keep the color as `<mark style="background-color:…">` |
 | `export.onConflict` | `"skip"` \| `"overwrite"` \| `"rename"` | `"skip"` | `--on-conflict` | what to do when an output file already exists (pages, images, attachments) |
 | `export.dryRun` | boolean | `false` | `--dry-run` | manifest + diff report, writes nothing |
-| `format.codeLanguageDetection` | `"thorough"` \| `"marked"` \| `"aggressive"` \| `"off"` | `"thorough"` | `--code-language-detection` | language tag on code via ML detection — renderer-identified fences (monospace/`<pre>`) plus whole plain-text segments in `"thorough"` (```` ```sql ````); `"aggressive"` = experimental, not recommended |
-| `format.codeLanguageConfidence` | number 0–1 | `0.3` | `--code-language-confidence` | minimum detection confidence; use ≥ 0.5 with scope `aggressive` |
+| `format.codeLanguageDetection` | `"marked"` \| `"thorough"` \| `"aggressive"` \| `"off"` | `"marked"` | `--code-language-detection` | language tag on code via ML detection — renderer-identified fences (monospace/`<pre>`); `"thorough"` additionally tests whole plain-text segments (```` ```sql ````); `"aggressive"` = experimental, not recommended |
+| `format.codeLanguageConfidence` | number 0–1 | `0.2` | `--code-language-confidence` | minimum detection confidence; use ≥ 0.5 with scope `aggressive` |
 | `format.codeLanguageExclude` | string[] | `["markdown"]` | `--code-language-exclude` | languages never tagged (default excludes `markdown` — the tool outputs Markdown; `[]` re-enables) |
 | `format.sqlDialects` | boolean | `false` | `--sql-dialects` / `--no-sql-dialects` | `sql` fences get a sub-dialect tag (`plsql`/`tsql`/…); off by default (Obsidian highlights only plain `sql`) |
 | `debug.saveSourceHtmlFiles` | boolean or 1/0 | `false` | `--debug-source` | debug: write raw OneNote HTML per page to `_source/<page>.html` next to `_images`/`_attachments` |

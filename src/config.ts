@@ -13,8 +13,8 @@
 //                  "sections": [], "onConflict": "skip", "dryRun": false },
 //     "format":  { "frontmatter": true, "noteNameAsTitle": true,
 //                  "importYamlProperties": true, "linkStyle": "relative",
-//                  "highlightStyle": "mark", "codeLanguageDetection": "thorough",
-//                  "codeLanguageConfidence": 0.3, "codeLanguageExclude": ["markdown"] },
+//                  "highlightStyle": "mark", "codeLanguageDetection": "marked",
+//                  "codeLanguageConfidence": 0.2, "codeLanguageExclude": ["markdown"] },
 //     "debug":   { "saveSourceHtmlFiles": false },
 //     "convert": { "outToSourceParent": false }
 //   }
@@ -59,16 +59,16 @@ export interface ConfigFile {
    */
   importYamlProperties?: boolean;
   /**
-   * Tag code blocks with the detected programming language: "thorough"
-   * (default — renderer-identified code blocks plus whole plain-text
-   * segments, each tested as one snippet) | "marked" (only identified code
-   * blocks) | "aggressive" (experimental — also plain paragraphs split on
-   * blank lines, use a higher codeLanguageConfidence) | "off".
+   * Tag code blocks with the detected programming language: "marked"
+   * (default — only renderer-identified code blocks) | "thorough"
+   * (additionally whole plain-text segments, each tested as one snippet) |
+   * "aggressive" (experimental — also plain paragraphs split on blank
+   * lines, use a higher codeLanguageConfidence) | "off".
    */
   codeLanguageDetection?: "thorough" | "marked" | "aggressive" | "off";
   /**
    * Minimum ML confidence (0–1) for a code block to get a language tag
-   * (default: 0.3, calibrated for the detection model).
+   * (default: 0.2, calibrated for the detection model).
    */
   codeLanguageConfidence?: number;
   /**

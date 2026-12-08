@@ -58,6 +58,27 @@ test("onRetry is called with the wait time", async () => {
   }
 });
 
+test("listNotebooks is cached per client instance (one Graph roundtrip)", async () => {
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    return new Response(JSON.stringify({ value: [{ id: "nb-1", displayName: "Work" }] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+  try {
+    const client = new GraphClient(async () => "token", { retryBaseMs: 1 });
+    const a = await client.listNotebooks();
+    const b = await client.listNotebooks();
+    assert.deepEqual(a, b);
+    assert.equal(calls, 1, "second call served from cache");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test("GraphClient gives up after the retry budget and throws", async () => {
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async () =>

@@ -99,8 +99,13 @@ export class GraphClient implements OneNoteApi {
     return items;
   }
 
+  private notebooksCache?: Promise<Notebook[]>;
+
   listNotebooks(): Promise<Notebook[]> {
-    return this.paged<Notebook>(`${GRAPH}/me/onenote/notebooks?$select=id,displayName`);
+    // Cached per client instance: callers that need the list more than once
+    // per run (extension export loop + exportNotebook) pay one roundtrip.
+    this.notebooksCache ??= this.paged<Notebook>(`${GRAPH}/me/onenote/notebooks?$select=id,displayName`);
+    return this.notebooksCache;
   }
 
   listSections(notebookId: string): Promise<Section[]> {

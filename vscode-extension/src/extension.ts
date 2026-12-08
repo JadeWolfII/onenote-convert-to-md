@@ -5,6 +5,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { exportNotebook } from "../../src/export.ts";
 import type { ExportResult } from "../../src/export.ts";
+import { preloadCodeLanguageModel } from "../../src/code-lang.ts";
 import { clientId, initOutput, isSignedIn, makeClient, output } from "./api.ts";
 import { NotebookTreeProvider } from "./notebookTree.ts";
 import type { Item } from "./notebookTree.ts";
@@ -33,8 +34,8 @@ function settings(): ExtSettings {
     onConflict: c.get<"" | "skip" | "overwrite" | "rename">("onConflict") ?? "",
     defaultOutDir: c.get<string>("defaultOutDir") ?? "",
     codeLanguageDetection:
-      c.get<"thorough" | "marked" | "aggressive" | "off">("codeLanguageDetection") ?? "thorough",
-    codeLanguageConfidence: c.get<number>("codeLanguageConfidence") ?? 0.3,
+      c.get<"thorough" | "marked" | "aggressive" | "off">("codeLanguageDetection") ?? "marked",
+    codeLanguageConfidence: c.get<number>("codeLanguageConfidence") ?? 0.2,
     codeLanguageExclude: c.get<string[]>("codeLanguageExclude") ?? ["markdown"],
     sqlDialects: c.get<boolean>("sqlDialects") ?? false,
   };
@@ -151,6 +152,7 @@ async function runExport(
       },
       async (progress, token) => {
         token.onCancellationRequested(() => ac.abort());
+        void preloadCodeLanguageModel(); // warm the model while the listing calls run
         const entries = [...byNotebook.entries()];
         const total = entries.length;
         const names = new Map<string, string>();

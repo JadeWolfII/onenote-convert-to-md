@@ -5,14 +5,14 @@ All notable changes to this project are documented here. The format follows
 the **VS Code extension** releases (the `.vsix` in `vscode-extension/`); the
 CLI in the repo root rides along and is tagged with the same versions.
 
-## [0.1.4] — Unreleased
+## [0.1.4] — 2026-12-08
 
 ### Added
 
 - **VS Code extension: the 0.1.3 code-language settings are now exposed** —
-  `onenoteConvert.codeLanguageDetection` (`thorough`/`marked`/`aggressive`/
-  `off`, default `thorough`), `onenoteConvert.codeLanguageConfidence`
-  (default `0.3`), `onenoteConvert.codeLanguageExclude` (default
+  `onenoteConvert.codeLanguageDetection` (`marked`/`thorough`/`aggressive`/
+  `off`, default `marked`), `onenoteConvert.codeLanguageConfidence`
+  (default `0.2`), `onenoteConvert.codeLanguageExclude` (default
   `["markdown"]`), `onenoteConvert.sqlDialects` (default `false`) — and are
   passed to every export.
 - **VS Code extension: the language-detection model ships in the .vsix** —
@@ -25,6 +25,15 @@ CLI in the repo root rides along and is tagged with the same versions.
   now shows `OneNote export: <Notebook> (i/N) — <Page title> (k/M)` (new core
   `ExportOptions.onPageProgress` callback, reported per written page).
 
+### Changed
+
+- **Faster export startup** — the plan pass no longer waits on sequential
+  Graph roundtrips: sections, section groups and every section's page
+  listing are now prefetched concurrently (the plan itself stays sequential,
+  so output file names are unchanged), `listNotebooks()` is cached per client
+  instead of being fetched twice per run, and the extension preloads the
+  language-detection model while the listing calls run.
+
 ### Fixed
 
 - **Trailing `## Attachments` section no longer fenced as code** in `thorough`
@@ -36,10 +45,11 @@ CLI in the repo root rides along and is tagged with the same versions.
 
 ### Changed
 
-- **`codeLanguageConfidence` default raised 0.2 → 0.3** (CLI, settings file,
-  VS Code extension) — prose measures ≤ ~0.05 so it stays untagged either
-  way; 0.3 additionally leaves languages scoring below 0.3 (sql ~0.27,
-  python ~0.28, json ~0.26) untagged instead of guessing.
+- **`codeLanguageDetection` default changed `thorough` → `marked`** (CLI,
+  settings file, VS Code extension) — safer out of the box: only
+  OneNote-marked code blocks get language tags; whole plain-text pastes are
+  only inspected when `thorough` is selected explicitly.
+  `codeLanguageConfidence` default remains `0.2`.
 
 ## [0.1.3] — 2026-12-07
 

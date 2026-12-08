@@ -98,8 +98,8 @@ CLI (`onenote-convert-to-md`).
 | `onenoteConvert.frontmatter` | `true` | YAML frontmatter per page |
 | `onenoteConvert.onConflict` | `""` | existing-file policy `skip`/`overwrite`/`rename`; empty = ask per run |
 | `onenoteConvert.defaultOutDir` | `""` | prefills the output-folder picker (`~` expanded) |
-| `onenoteConvert.codeLanguageDetection` | `thorough` | language tag on code fences: `thorough` (also plain-text pastes) / `marked` (OneNote-marked only) / `aggressive` (experimental) / `off` |
-| `onenoteConvert.codeLanguageConfidence` | `0.3` | minimum ML detection confidence (0–1) for a language tag |
+| `onenoteConvert.codeLanguageDetection` | `marked` | language tag on code fences: `marked` (OneNote-marked only) / `thorough` (also plain-text pastes) / `aggressive` (experimental) / `off` |
+| `onenoteConvert.codeLanguageConfidence` | `0.2` | minimum ML detection confidence (0–1) for a language tag |
 | `onenoteConvert.codeLanguageExclude` | `["markdown"]` | languages never tagged on fences; `[]` tags everything |
 | `onenoteConvert.sqlDialects` | `false` | refine `sql` fences to `plsql`/`tsql`/… (Obsidian only highlights plain `sql`) |
 

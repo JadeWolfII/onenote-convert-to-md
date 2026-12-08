@@ -84,16 +84,16 @@ export interface ExportOptions {
   dryRun?: boolean;
   /**
    * Tag code blocks with the programming language via ML detection:
-   * "thorough" (default) tags renderer-identified code (OneNote-marked
-   * monospace/`<pre>` blocks) plus whole plain-text segments tested as one
-   * snippet each, "marked" tags only the renderer-identified fences,
-   * "aggressive" (experimental) also inspects every plain paragraph (use a
-   * higher confidence then), "off" disables.
+   * "marked" (default) tags only the renderer-identified fences (OneNote-
+   * marked monospace/`<pre>` blocks), "thorough" additionally tests whole
+   * plain-text segments as one snippet each, "aggressive" (experimental)
+   * also inspects every plain paragraph (use a higher confidence then),
+   * "off" disables.
    */
   codeLanguageDetection?: "thorough" | "marked" | "aggressive" | "off";
   /**
    * Minimum detection confidence (0–1) for a code block to get a language
-   * tag (default: 0.3 — calibrated for the model spreading probability over
+   * tag (default: 0.2 — calibrated for the model spreading probability over
    * 54 classes; prose measures ≤ ~0.05).
    */
   codeLanguageConfidence?: number;
@@ -422,12 +422,81 @@ export async function exportNotebook(
   }
   const sectionPlans: SectionPlan[] = [];
 
-  const planSection = async (section: Section, dir: string): Promise<void> => {
+  const sectionFilter = opts.sections?.length
+    ? new Set(opts.sections.map((s) => s.toLowerCase()))
+    : null;
+  const isSelected = (s: Section): boolean =>
+    !sectionFilter ||
+    sectionFilter.has(s.id.toLowerCase()) ||
+    sectionFilter.has(s.displayName.toLowerCase());
+
+  // --- collect phase: all Graph listing reads run concurrently -------------
+  // The plan itself stays sequential (name-dedupe order must be deterministic,
+  // so file/folder names are stable between passes and runs), but sections,
+  // groups and every section's page listing (which probes one request per
+  // hierarchy level) are prefetched in parallel — this is what used to make
+  // the first page wait on many sequential roundtrips.
+  type PlanRef =
+    | { kind: "section"; section: Section; chain: SectionGroup[] }
+    | { kind: "group"; chain: SectionGroup[] };
+  const collectGroupRefs = async (group: SectionGroup, chain: SectionGroup[]): Promise<PlanRef[]> => {
+    const self: PlanRef = { kind: "group", chain: [...chain, group] };
+    const [sections, childGroups] = await Promise.all([
+      api.listSectionsInGroup(group.id),
+      api.listChildSectionGroups(group.id),
+    ]);
+    const refs: PlanRef[] = [
+      self,
+      ...sections.filter(isSelected).map((section): PlanRef => ({ kind: "section", section, chain: [...chain, group] })),
+    ];
+    const childRefs = await Promise.all(childGroups.map((g) => collectGroupRefs(g, [...chain, group])));
+    for (const r of childRefs) refs.push(...r);
+    return refs;
+  };
+
+  const [rootSections, rootGroups] = await Promise.all([
+    api.listSections(notebook.id),
+    api.listSectionGroups(notebook.id),
+  ]);
+  const refs: PlanRef[] = [];
+  const seenSectionIds = new Set<string>();
+  for (const section of rootSections) {
+    if (seenSectionIds.has(section.id) || !isSelected(section)) continue;
+    seenSectionIds.add(section.id);
+    refs.push({ kind: "section", section, chain: [] });
+  }
+  for (const group of rootGroups) refs.push(...(await collectGroupRefs(group, [])));
+
+  const pagesBySection = new Map<string, PageMeta[]>();
+  await Promise.all(
+    [...new Set(refs.filter((r) => r.kind === "section").map((r) => (r as { section: Section }).section.id))].map(
+      async (id) => {
+        pagesBySection.set(id, await api.listPages(id));
+      },
+    ),
+  );
+
+  // --- plan phase: sequential, deterministic name assignment ----------------
+  const groupDirById = new Map<string, string>();
+  const dirForChain = (chain: SectionGroup[]): string => {
+    let dir = notebookDir;
+    for (const g of chain) {
+      let d = groupDirById.get(g.id);
+      if (!d) {
+        d = path.join(dir, uniqueName(stateFor(dir).usedNames, sanitizeFilename(g.displayName)));
+        groupDirById.set(g.id, d);
+      }
+      dir = d;
+    }
+    return dir;
+  };
+
+  const planSection = (section: Section, dir: string): void => {
     const sectionDir = path.join(
       dir,
       uniqueName(stateFor(dir).usedNames, sanitizeFilename(section.displayName)),
     );
-    const roots = buildTree(await api.listPages(section.id));
+    const roots = buildTree(pagesBySection.get(section.id) ?? []);
     const assign = (node: PageNode, dir: string): void => {
       const st = stateFor(dir);
       const pageBase = uniqueName(st.usedNames, sanitizeFilename(node.page.title || "Untitled"));
@@ -464,33 +533,9 @@ export async function exportNotebook(
     sectionPlans.push({ sectionDir, section: section.displayName, roots });
   };
 
-  const planGroup = async (group: SectionGroup, dir: string): Promise<void> => {
-    const groupDir = path.join(
-      dir,
-      uniqueName(stateFor(dir).usedNames, sanitizeFilename(group.displayName)),
-    );
-    for (const s of await api.listSectionsInGroup(group.id)) {
-      if (isSelected(s)) await planSection(s, groupDir);
-    }
-    for (const g of await api.listChildSectionGroups(group.id)) await planGroup(g, groupDir);
-  };
-
-  const sectionFilter = opts.sections?.length
-    ? new Set(opts.sections.map((s) => s.toLowerCase()))
-    : null;
-  const isSelected = (s: Section): boolean =>
-    !sectionFilter ||
-    sectionFilter.has(s.id.toLowerCase()) ||
-    sectionFilter.has(s.displayName.toLowerCase());
-
-  const seenSectionIds = new Set<string>();
-  for (const section of await api.listSections(notebook.id)) {
-    if (seenSectionIds.has(section.id) || !isSelected(section)) continue;
-    seenSectionIds.add(section.id);
-    await planSection(section, notebookDir);
-  }
-  for (const group of await api.listSectionGroups(notebook.id)) {
-    await planGroup(group, notebookDir);
+  for (const ref of refs) {
+    const dir = dirForChain(ref.chain);
+    if (ref.kind === "section") planSection(ref.section, dir);
   }
 
   // Total planned pages, for onPageProgress (write pass only).
@@ -656,7 +701,7 @@ export async function exportNotebook(
     // Async post-pass: tag bare code fences with the detected language.
     // Best-effort: if the detection model cannot load (e.g. bundled
     // extension without the model files), warn once and keep bare fences.
-    const codeScope = opts.codeLanguageDetection ?? "thorough";
+    const codeScope = opts.codeLanguageDetection ?? "marked";
     if (codeScope !== "off") {
       let warnedCodeLang = false;
       body = (

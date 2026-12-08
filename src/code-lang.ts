@@ -13,9 +13,7 @@
 // 1.0.23): the model spreads probability over 54 classes, so real code's
 // top-1 is typically 0.25–0.96 (C# 0.96, bash 0.67, html 0.79, java 0.33,
 // python 0.28, sql 0.27, json 0.26) while English prose stays ≤ ~0.05.
-// Default threshold is therefore 0.3 (prose stays ≤ ~0.05, so it is never
-// tagged; languages scoring below 0.3 like sql ~0.27 or python ~0.28 stay
-// untagged); use ≥ 0.5 when scope is "aggressive".
+// Default threshold is therefore 0.2; use ≥ 0.5 when scope is "aggressive".
 
 /** User-facing detection scopes (see CodeLangOptions.scope). */
 export const CODE_LANGUAGE_SCOPES = ["thorough", "marked", "aggressive", "off"] as const;
@@ -24,21 +22,21 @@ export type CodeLanguageScope = (typeof CODE_LANGUAGE_SCOPES)[number];
 
 export interface CodeLangOptions {
   /**
-   * Where to look for code: "thorough" (default) tags the fenced blocks the
-   * renderer produced from OneNote-marked code (monospace blocks, `<pre>`)
-   * and additionally tests each plain-text segment (one positioned div in
-   * the source HTML) as a single snippet — plain-font pasted code stays
-   * unmarked in OneNote, so the model is the only reliable signal; text
-   * segments directly adjacent to a fence are skipped (the user already
-   * marked code there — the rest of that div is prose); "marked" tags only
-   * the fences; "aggressive" (experimental) additionally tests every plain
+   * Where to look for code: "marked" (default) tags only the fenced blocks
+   * the renderer produced from OneNote-marked code (monospace blocks,
+   * `<pre>`); "thorough" additionally tests each plain-text segment (one
+   * positioned div in the source HTML) as a single snippet — plain-font
+   * pasted code stays unmarked in OneNote, so the model is the only
+   * reliable signal; text segments directly adjacent to a fence are
+   * skipped (the user already marked code there — the rest of that div is
+   * prose); "aggressive" (experimental) additionally tests every plain
    * paragraph split on blank lines (guarded only by the size gate +
    * confidence — higher false-positive risk); "off" disables detection.
    */
   scope?: CodeLanguageScope;
   /**
    * Minimum model confidence (0–1) for the top candidate to be tagged.
-   * Default 0.3 (see module header for calibration); ≥ 0.5 recommended when
+   * Default 0.2 (see module header for calibration); ≥ 0.5 recommended when
    * scope is "aggressive".
    */
   confidence?: number;
@@ -372,6 +370,14 @@ function segment(md: string): Segment[] {
   return out;
 }
 
+/**
+ * Warm the detection model (the one-time lazy load in getModel) — call at
+ * export start so the first page doesn't pay the load cost. No-op afterwards.
+ */
+export async function preloadCodeLanguageModel(): Promise<void> {
+  await getModel();
+}
+
 /** Top-1 language tag for a code snippet, or null when below the threshold / too small / excluded / model error. */
 async function detectOne(
   model: ModelOperationsLike,
@@ -402,9 +408,9 @@ async function detectOne(
 
 /**
  * Tags code blocks in a rendered Markdown document with their language.
- * Scope "thorough" (default): fenced blocks without a language tag, plus
- * each plain-text segment (one positioned div) tested as a whole — segments
- * adjacent to a fence are left alone. Scope "marked": fences only.
+ * Scope "marked" (default): fenced blocks without a language tag.
+ * Scope "thorough": additionally each plain-text segment (one positioned
+ * div) tested as a whole — segments adjacent to a fence are left alone.
  * Scope "aggressive" (experimental): additionally every plain paragraph
  * split on blank lines. Scope "off": returns the input unchanged.
  */
@@ -412,9 +418,9 @@ export async function detectCodeLanguages(
   md: string,
   opts: CodeLangOptions = {},
 ): Promise<string> {
-  const scope = opts.scope ?? "thorough";
+  const scope = opts.scope ?? "marked";
   if (scope === "off" || !md) return md;
-  const confidence = opts.confidence ?? 0.3;
+  const confidence = opts.confidence ?? 0.2;
   // this is a converter TO Markdown — tagging a block "markdown" is never
   // useful (and the model confuses image/link-only blocks with Markdown),
   // so "markdown" is excluded by default; override via opts.exclude
