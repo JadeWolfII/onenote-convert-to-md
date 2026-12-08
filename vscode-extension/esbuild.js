@@ -2,10 +2,11 @@
 // The extension host cannot rely on Node's type stripping, so everything is
 // bundled; `vscode` stays external (provided by the host).
 // @vscode/vscode-languagedetection (the code-language model) also stays
-// external: its TF model files are read from disk at runtime and are not
-// shipped in the .vsix — language detection degrades gracefully there (bare
-// fences) until the extension ships the model files. The CLI has the real
-// package in node_modules.
+// external, but it IS a declared runtime dependency: vsce packs its
+// node_modules (incl. the TF model files, read from disk at runtime) into the
+// .vsix, so the dynamic import in the core resolves inside the extension host
+// and detection works there. If the package is ever missing, detection
+// degrades gracefully (bare fences + one-time warning).
 const esbuild = require("esbuild");
 
 const watch = process.argv.includes("--watch");

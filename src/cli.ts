@@ -43,7 +43,7 @@ Options (both "--flag value" and "--flag=value" forms work):
   --link-style     relative (default) | wikilinks — internal page link style
   --highlight-style  mark (default) | color — how highlights are rendered
   --code-language-detection  thorough (default) | marked | aggressive (experimental) | off — tag code with the detected language (thorough: marked code + whole plain-text segments; marked: marked code fences only)
-  --code-language-confidence 0–1 (default 0.2) — minimum confidence for a language tag
+  --code-language-confidence 0–1 (default 0.3) — minimum confidence for a language tag
   --code-language-exclude    comma-separated languages never tagged (default: markdown)
   --sql-dialects / --no-sql-dialects   refine sql fences to plsql/tsql/… (default: off — plain sql)
   --debug-source   also save each page's raw OneNote HTML to <pageDir>/_source/<page>.html

@@ -18,6 +18,10 @@ interface ExtSettings {
   frontmatter: boolean;
   onConflict: "" | "skip" | "overwrite" | "rename";
   defaultOutDir: string;
+  codeLanguageDetection: "thorough" | "marked" | "aggressive" | "off";
+  codeLanguageConfidence: number;
+  codeLanguageExclude: string[];
+  sqlDialects: boolean;
 }
 
 function settings(): ExtSettings {
@@ -28,6 +32,11 @@ function settings(): ExtSettings {
     frontmatter: c.get<boolean>("frontmatter") ?? true,
     onConflict: c.get<"" | "skip" | "overwrite" | "rename">("onConflict") ?? "",
     defaultOutDir: c.get<string>("defaultOutDir") ?? "",
+    codeLanguageDetection:
+      c.get<"thorough" | "marked" | "aggressive" | "off">("codeLanguageDetection") ?? "thorough",
+    codeLanguageConfidence: c.get<number>("codeLanguageConfidence") ?? 0.3,
+    codeLanguageExclude: c.get<string[]>("codeLanguageExclude") ?? ["markdown"],
+    sqlDialects: c.get<boolean>("sqlDialects") ?? false,
   };
 }
 
@@ -163,8 +172,17 @@ async function runExport(
             linkStyle: s.linkStyle,
             highlightStyle: s.highlightStyle,
             onConflict,
+            codeLanguageDetection: s.codeLanguageDetection,
+            codeLanguageConfidence: s.codeLanguageConfidence,
+            codeLanguageExclude: s.codeLanguageExclude,
+            sqlDialects: s.sqlDialects,
             dryRun,
             log: (m) => output.appendLine(m),
+            onPageProgress: ({ page, total: pageTotal, title }) =>
+              progress.report({
+                message: `${name} (${i + 1}/${total}) — ${title} (${page}/${pageTotal})`,
+                increment: 0,
+              }),
           });
           results.push({ name, result });
           output.appendLine(

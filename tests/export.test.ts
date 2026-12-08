@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { exportNotebook, exportNotebooks } from "../src/export.ts";
+import type { PageProgress } from "../src/export.ts";
 import type { OneNoteApi } from "../src/graph/client.ts";
 import type { Notebook, PageMeta, Section, SectionGroup } from "../src/model.ts";
 
@@ -763,4 +764,47 @@ test("failed image download falls back to an existing _images/<page>_<n>.* file 
   const r2 = await exportNotebook(mkFailingApi(imgHtml), { notebook: "nb-1", outDir: dir2 });
   const md2 = await fs.readFile(path.join(r2.notebookDir, "S", "Imgpage.md"), "utf8");
   assert.match(md2, /!\[[^\]]*\]\(https:\/\/graph\.example\/r1\/content\)/);
+});
+
+test("onPageProgress reports each written page with 1-based index, total, title and section", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+
+  const calls: PageProgress[] = [];
+  const result = await exportNotebook(makeApi(), {
+    notebook: "nb-1",
+    outDir,
+    onPageProgress: (p) => calls.push(p),
+  });
+  assert.equal(result.pages, 7);
+  assert.equal(calls.length, 7, "one call per page (subpages included)");
+  assert.deepEqual(
+    calls.map((c) => c.page),
+    [1, 2, 3, 4, 5, 6, 7],
+    "1-based sequential indices",
+  );
+  assert.ok(calls.every((c) => c.total === 7), "total is the planned page count");
+  assert.deepEqual(
+    calls.map((c) => c.title),
+    ["Meeting: notes", "Meeting notes", "Plex problem (draft)", "Guide", "Step one", "Deep", "Untitled"],
+  );
+  assert.ok(calls.every((c) => c.section === "Projects"), "section display name reported");
+});
+
+test("onPageProgress is not called in dry-run (write pass skipped)", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-test-"));
+  t.after(async () => {
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+
+  const calls: PageProgress[] = [];
+  await exportNotebook(makeApi(), {
+    notebook: "nb-1",
+    outDir,
+    dryRun: true,
+    onPageProgress: (p) => calls.push(p),
+  });
+  assert.equal(calls.length, 0);
 });

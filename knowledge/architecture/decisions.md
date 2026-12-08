@@ -21,8 +21,10 @@ Context: what was decided, why, what was rejected. Sources: journal
   tagging across blocks.
 - **`sqlDialects` defaults OFF** — plain `sql`, because Obsidian and most
   renderers only highlight plain `sql` (user requirement).
-- **Confidence default 0.2** (model spreads over 54 classes; real code
-  top-1 0.25–0.96, prose ≤ 0.05); ≥ 0.5 recommended for `aggressive`.
+- **Confidence default 0.3** (0.2 → 0.4 → 0.3 on 2026-12-08 per user; model
+  spreads over 54 classes, real code top-1 0.25–0.96, prose ≤ 0.05 — 0.3
+  keeps prose out and leaves languages scoring below 0.3 like sql ~0.27
+  untagged); ≥ 0.5 recommended for `aggressive`.
   `markdown` excluded by default (we convert TO Markdown).
 - **Model = `@vscode/vscode-languagedetection`** (guesslang TF model bundled
   in the package; vendored-model variant infeasible — the published model is

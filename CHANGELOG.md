@@ -7,6 +7,40 @@ CLI in the repo root rides along and is tagged with the same versions.
 
 ## [0.1.4] — Unreleased
 
+### Added
+
+- **VS Code extension: the 0.1.3 code-language settings are now exposed** —
+  `onenoteConvert.codeLanguageDetection` (`thorough`/`marked`/`aggressive`/
+  `off`, default `thorough`), `onenoteConvert.codeLanguageConfidence`
+  (default `0.3`), `onenoteConvert.codeLanguageExclude` (default
+  `["markdown"]`), `onenoteConvert.sqlDialects` (default `false`) — and are
+  passed to every export.
+- **VS Code extension: the language-detection model ships in the .vsix** —
+  `@vscode/vscode-languagedetection` is now a declared runtime dependency
+  (kept external by esbuild; vsce packs its `node_modules` incl. the TF model
+  files, ~1 MB, into the package), so ML code-language tagging works inside
+  the extension too instead of degrading to bare fences. .vsix size grows
+  ~42 KB → ~808 KB.
+- **Per-page progress in the extension's export notification** — the popup
+  now shows `OneNote export: <Notebook> (i/N) — <Page title> (k/M)` (new core
+  `ExportOptions.onPageProgress` callback, reported per written page).
+
+### Fixed
+
+- **Trailing `## Attachments` section no longer fenced as code** in `thorough`
+  scope — the renderer's hoisted attachments section (heading + list) is now
+  peeled out of whole-div snippets and stays outside the fence, and a line
+  containing several links (e.g. the inline `[…](#attachments)` cross-links)
+  counts as a link line. Reported on `CDC/Initial reload.md`, where the
+  whole Attachments section ended up inside the `sql` fence.
+
+### Changed
+
+- **`codeLanguageConfidence` default raised 0.2 → 0.3** (CLI, settings file,
+  VS Code extension) — prose measures ≤ ~0.05 so it stays untagged either
+  way; 0.3 additionally leaves languages scoring below 0.3 (sql ~0.27,
+  python ~0.28, json ~0.26) untagged instead of guessing.
+
 ## [0.1.3] — 2026-12-07
 
 ### Added

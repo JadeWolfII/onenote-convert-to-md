@@ -54,7 +54,9 @@ into the extension with esbuild, zero runtime dependencies).
    restarts). **"OneNote: Filter pages…"** narrows the page list by title.
 6. Ctrl+Shift+P → **"OneNote: Export selected…"** → pick an output folder
    (prefilled from `onenoteConvert.defaultOutDir` when set). Progress shows
-   as a notification; the full log — including the per-run **diff vs the
+   as a notification — `OneNote export: <Notebook> (2/3) — <Page title>
+   (12/40)` (notebook counter plus the page currently being written, with
+   its index in the notebook); the full log — including the per-run **diff vs the
    previous export** (`N added, N changed, N unchanged, N removed`, from
    `.onenote-export.json` in each notebook folder) — is in the
    **"OneNote Export"** output channel. At the end: "Reveal in Explorer".
@@ -75,6 +77,10 @@ into the extension with esbuild, zero runtime dependencies).
 | `onenoteConvert.frontmatter` | `true` | YAML frontmatter per page |
 | `onenoteConvert.onConflict` | `""` | existing-file policy: `skip` / `overwrite` / `rename`; empty = ask per run |
 | `onenoteConvert.defaultOutDir` | `""` | prefill for the output-folder picker (`~` expanded) |
+| `onenoteConvert.codeLanguageDetection` | `thorough` | language tag on code fences: `thorough` (also plain-text pastes) / `marked` (OneNote-marked only) / `aggressive` (experimental) / `off` |
+| `onenoteConvert.codeLanguageConfidence` | `0.3` | minimum ML detection confidence (0–1) for a language tag |
+| `onenoteConvert.codeLanguageExclude` | `["markdown"]` | languages never tagged on fences; `[]` tags everything |
+| `onenoteConvert.sqlDialects` | `false` | refine `sql` fences to `plsql`/`tsql`/… (Obsidian only highlights plain `sql`) |
 
 Troubleshooting: activation errors appear in **Help → Toggle Developer Tools**
 (console); Graph errors/retries are logged in the "OneNote Export" output

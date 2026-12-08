@@ -89,7 +89,7 @@ Instead of long flag lists, options can live in a JSON settings file — copy
 | `export.onConflict` | `skip` \| `overwrite` \| `rename` | `skip` | what to do when an output file already exists |
 | `export.dryRun` | boolean | `false` | manifest + diff report, writes nothing |
 | `format.codeLanguageDetection` | `thorough` \| `marked` \| `aggressive` \| `off` | `thorough` | tag code with the detected language (monospace/`<pre>` fences + whole plain-text segments, ```` ```sql ````); `aggressive` = experimental |
-| `format.codeLanguageConfidence` | number 0–1 | `0.2` | minimum detection confidence for a language tag |
+| `format.codeLanguageConfidence` | number 0–1 | `0.3` | minimum detection confidence for a language tag |
 | `format.codeLanguageExclude` | array of languages | `["markdown"]` | languages never tagged (never `markdown` by default) |
 | `format.sqlDialects` | boolean | `false` | `sql` fences get sub-dialect tags (`plsql`/`tsql`/…); off by default (Obsidian-safe) |
 | `debug.saveSourceHtmlFiles` | boolean or 1/0 | `false` | save raw OneNote HTML per page to `_source/` for debugging |

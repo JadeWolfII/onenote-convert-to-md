@@ -161,6 +161,39 @@
           "type": "string",
           "default": "",
           "description": "Default output folder for the export dialog (empty = ask every time). A leading ~ is expanded."
+        },
+        "onenoteConvert.codeLanguageDetection": {
+          "type": "string",
+          "enum": [
+            "thorough",
+            "marked",
+            "aggressive",
+            "off"
+          ],
+          "default": "thorough",
+          "description": "Tag code blocks with the detected language: thorough (default) also tests whole plain-text pastes as one snippet, marked tags only OneNote-marked code blocks, aggressive (experimental) tests every paragraph, off leaves fences bare."
+        },
+        "onenoteConvert.codeLanguageConfidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.3,
+          "description": "Minimum ML detection confidence (0–1) for a code block to get a language tag."
+        },
+        "onenoteConvert.codeLanguageExclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "markdown"
+          ],
+          "description": "Languages never tagged on code fences (model ids or fence tags, case-insensitive). Empty array tags everything."
+        },
+        "onenoteConvert.sqlDialects": {
+          "type": "boolean",
+          "default": false,
+          "description": "Refine sql fences to sub-dialect tags (plsql/tsql/psql/mysql/sqlite). Off by default."
         }
       }
     }
@@ -171,6 +204,9 @@
     "typecheck": "tsc -p . --noEmit",
     "vscode:prepublish": "npm run compile",
     "package": "vsce package"
+  },
+  "dependencies": {
+    "@vscode/vscode-languagedetection": "^1.0.23"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

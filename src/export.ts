@@ -93,7 +93,7 @@ export interface ExportOptions {
   codeLanguageDetection?: "thorough" | "marked" | "aggressive" | "off";
   /**
    * Minimum detection confidence (0–1) for a code block to get a language
-   * tag (default: 0.2 — calibrated for the model spreading probability over
+   * tag (default: 0.3 — calibrated for the model spreading probability over
    * 54 classes; prose measures ≤ ~0.05).
    */
   codeLanguageConfidence?: number;
@@ -116,6 +116,24 @@ export interface ExportOptions {
    * output looks wrong (default: false).
    */
   debugSource?: boolean;
+  /**
+   * Called for each page as it is written (write pass only — not in dry-run)
+   * with the 1-based page index, the total planned page count, the page title
+   * and its section — for progress UI (default: no-op).
+   */
+  onPageProgress?: (info: PageProgress) => void;
+}
+
+/** Per-page progress info reported via `ExportOptions.onPageProgress`. */
+export interface PageProgress {
+  /** 1-based index of the page currently being written. */
+  page: number;
+  /** Total planned pages in this notebook export. */
+  total: number;
+  /** Page title ("Untitled" when empty). */
+  title: string;
+  /** Display name of the section the page belongs to. */
+  section: string;
 }
 
 /** Name of the per-notebook export-history file written into the notebook dir. */
@@ -399,6 +417,7 @@ export async function exportNotebook(
 
   interface SectionPlan {
     sectionDir: string;
+    section: string;
     roots: PageNode[];
   }
   const sectionPlans: SectionPlan[] = [];
@@ -442,7 +461,7 @@ export async function exportNotebook(
       for (const child of node.children) assign(child, pageDir);
     };
     for (const root of roots) assign(root, sectionDir);
-    sectionPlans.push({ sectionDir, roots });
+    sectionPlans.push({ sectionDir, section: section.displayName, roots });
   };
 
   const planGroup = async (group: SectionGroup, dir: string): Promise<void> => {
@@ -474,6 +493,12 @@ export async function exportNotebook(
     await planGroup(group, notebookDir);
   }
 
+  // Total planned pages, for onPageProgress (write pass only).
+  const countPages = (node: PageNode): number =>
+    1 + node.children.reduce((sum, c) => sum + countPages(c), 0);
+  let totalPages = 0;
+  for (const plan of sectionPlans) for (const root of plan.roots) totalPages += countPages(root);
+
   // --- write pass -----------------------------------------------------------
 
   /** Rewrites an internal onenote: page link per the link style; null = leave as-is. */
@@ -494,7 +519,15 @@ export async function exportNotebook(
     return mdLink(text, encodeMdPath(rel));
   };
 
-  const writePage = async (node: PageNode): Promise<void> => {
+  let pageNo = 0;
+  const writePage = async (node: PageNode, sectionName: string): Promise<void> => {
+    pageNo++;
+    opts.onPageProgress?.({
+      page: pageNo,
+      total: totalPages,
+      title: node.page.title?.trim() || "Untitled",
+      section: sectionName,
+    });
     const out = node.out!;
     if (node.skipWrite) {
       skipped++;
@@ -508,7 +541,7 @@ export async function exportNotebook(
         log(`warning: could not export page "${node.page.title}": ${(err as Error).message}`);
       }
     }
-    for (const child of node.children) await writePage(child);
+    for (const child of node.children) await writePage(child, sectionName);
   };
 
   const writePageContent = async (node: PageNode, out: PageOut): Promise<void> => {
@@ -676,7 +709,7 @@ export async function exportNotebook(
     await fs.mkdir(notebookDir, { recursive: true });
     for (const plan of sectionPlans) {
       await fs.mkdir(plan.sectionDir, { recursive: true });
-      for (const root of plan.roots) await writePage(root);
+      for (const root of plan.roots) await writePage(root, plan.section);
     }
     // History: sha1 per output file on disk (covers files kept via
     // onConflict "skip" too), for the next run's diff report.

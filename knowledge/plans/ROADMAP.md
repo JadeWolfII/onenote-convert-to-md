@@ -57,11 +57,12 @@ with a new plan written per `../prompts/planning_rule.md`.
   real code top-1 0.25–0.96, prose ≤ 0.05); CLI flags + settings file + docs;
   139 tests pass, incl. SQL sub-dialect refinement (`sql` → `plsql`/`tsql`/
   `psql`/`mysql`/`sqlite` via ≥2-signal keyword scoring, markdown excluded by default) added 2026-12-04
-  after user feedback that generic `sql` tags were not useful. Follow-up
-  (not part of this plan): expose the two settings
-  in the VS Code extension and ship the model files in the .vsix (currently
-  external in the extension bundle → detection degrades to bare fences there,
-  one-time warning).
+  after user feedback that generic `sql` tags were not useful. Follow-ups
+  both closed in the VS Code extension in 0.1.4 (2026-12-08): the
+  code-language settings are exposed (`onenoteConvert.codeLanguage*`,
+  `sqlDialects`) and the detection model files ship in the .vsix
+  (`@vscode/vscode-languagedetection` as a runtime dependency) — detection
+  works inside the extension, no more bare-fence degradation.
 - `used or old planned/export-quality-batch-export.md` — **DONE** (archived 2026-12-02): frontmatter, link styles (relative/`[[wikilinks]]`), formatting fidelity (highlight/color/callout/sub-sup/indent/OMML), section groups, subpages, dry-run manifest, `onConflict` (skip/overwrite/rename), `.onenote-export.json` history + diff, page filter, batch `exportNotebooks`, settings file with all 12 keys enforced, full CLI flag set, extension UI — 104 tests pass, validated live 2026-12-02.
 
 MVP hardening 2026-11-28…29 (regression history, cases 2–9): retries with

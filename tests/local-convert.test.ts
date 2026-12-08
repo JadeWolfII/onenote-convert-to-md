@@ -44,7 +44,7 @@ test("images and onenote: links keep original src/href (no Graph access)", async
 });
 
 test("monospace code block gets a language tag (default scope)", async () => {
-  const md = await convertSourceHtml(MONO(PYTHON), { title: "code note" });
+  const md = await convertSourceHtml(MONO(PYTHON), { title: "code note", codeLanguageConfidence: 0.2 });
   assert.match(md, /```python\n/);
   assert.match(md, /def load_orders\(path\):/);
 });

@@ -13,7 +13,9 @@
 // 1.0.23): the model spreads probability over 54 classes, so real code's
 // top-1 is typically 0.25–0.96 (C# 0.96, bash 0.67, html 0.79, java 0.33,
 // python 0.28, sql 0.27, json 0.26) while English prose stays ≤ ~0.05.
-// Default threshold is therefore 0.2; use ≥ 0.5 when scope is "aggressive".
+// Default threshold is therefore 0.3 (prose stays ≤ ~0.05, so it is never
+// tagged; languages scoring below 0.3 like sql ~0.27 or python ~0.28 stay
+// untagged); use ≥ 0.5 when scope is "aggressive".
 
 /** User-facing detection scopes (see CodeLangOptions.scope). */
 export const CODE_LANGUAGE_SCOPES = ["thorough", "marked", "aggressive", "off"] as const;
@@ -36,7 +38,7 @@ export interface CodeLangOptions {
   scope?: CodeLanguageScope;
   /**
    * Minimum model confidence (0–1) for the top candidate to be tagged.
-   * Default 0.2 (see module header for calibration); ≥ 0.5 recommended when
+   * Default 0.3 (see module header for calibration); ≥ 0.5 recommended when
    * scope is "aggressive".
    */
   confidence?: number;
@@ -260,8 +262,14 @@ export function tidyProseEntities(md: string): string {
 // have users('…') in them)
 const LINK_TARGET = String.raw`\((?:[^()]|\([^()]*\))*\)`;
 const IMAGE_EMBED_LINE = new RegExp(String.raw`^\s*!\[[^\]]*\]${LINK_TARGET}\s*$`);
-/** A text link `[…](…)` or a bare URL on its own line (some <a href> render as plain text). */
-const LINK_LINE = new RegExp(String.raw`^\s*(?:\[[^\]]*\]${LINK_TARGET}|(?:https?:\/\/|www\.)\S*)\s*$`, "i");
+/** A text link `[…](…)` or a bare URL on its own line (some <a href> render as plain text); several links on one line count too. */
+const LINK_LINE = new RegExp(
+  String.raw`^\s*(?:(?:\[[^\]]*\]${LINK_TARGET}|(?:https?:\/\/|www\.)\S*)\s*)+$`,
+  "i",
+);
+
+/** The renderer's hoisted attachments section heading (emitted by html-to-md.ts) — never code. */
+const ATTACHMENTS_HEADING = /^#{1,6}\s+Attachments\s*$/;
 
 /** True for a single line that is only an image embed, link or bare URL — never code by itself. */
 function isImageLinkLine(line: string): boolean {
@@ -406,7 +414,7 @@ export async function detectCodeLanguages(
 ): Promise<string> {
   const scope = opts.scope ?? "thorough";
   if (scope === "off" || !md) return md;
-  const confidence = opts.confidence ?? 0.2;
+  const confidence = opts.confidence ?? 0.3;
   // this is a converter TO Markdown — tagging a block "markdown" is never
   // useful (and the model confuses image/link-only blocks with Markdown),
   // so "markdown" is excluded by default; override via opts.exclude
@@ -467,7 +475,14 @@ export async function detectCodeLanguages(
           const trailLinks: string[] = [];
           let inEmbed = false;
           let seenText = false;
-          for (const line of lines.slice(h)) {
+          for (let i = h; i < lines.length; i++) {
+            const line = lines[i];
+            if (ATTACHMENTS_HEADING.test(line)) {
+              // A trailing "## Attachments" section (hoisted by the renderer)
+              // and everything after it is never code — stays outside the fence.
+              trailLinks.push(...lines.slice(i));
+              break;
+            }
             let link = inEmbed || isNonCodeLine(line);
             if (!link && /^\s*!\[/.test(line)) {
               inEmbed = true; // image embed whose alt text spans lines

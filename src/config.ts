@@ -14,7 +14,7 @@
 //     "format":  { "frontmatter": true, "noteNameAsTitle": true,
 //                  "importYamlProperties": true, "linkStyle": "relative",
 //                  "highlightStyle": "mark", "codeLanguageDetection": "thorough",
-//                  "codeLanguageConfidence": 0.2, "codeLanguageExclude": ["markdown"] },
+//                  "codeLanguageConfidence": 0.3, "codeLanguageExclude": ["markdown"] },
 //     "debug":   { "saveSourceHtmlFiles": false },
 //     "convert": { "outToSourceParent": false }
 //   }
@@ -68,7 +68,7 @@ export interface ConfigFile {
   codeLanguageDetection?: "thorough" | "marked" | "aggressive" | "off";
   /**
    * Minimum ML confidence (0–1) for a code block to get a language tag
-   * (default: 0.2, calibrated for the detection model).
+   * (default: 0.3, calibrated for the detection model).
    */
   codeLanguageConfidence?: number;
   /**
