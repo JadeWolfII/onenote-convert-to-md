@@ -81,6 +81,7 @@ into the extension with esbuild, zero runtime dependencies).
 | `onenoteConvert.codeLanguageConfidence` | `0.2` | minimum ML detection confidence (0–1) for a language tag |
 | `onenoteConvert.codeLanguageExclude` | `["markdown"]` | languages never tagged on fences; `[]` tags everything |
 | `onenoteConvert.sqlDialects` | `false` | refine `sql` fences to `plsql`/`tsql`/… (Obsidian only highlights plain `sql`) |
+| `onenoteConvert.downloadResources` | `true` | download image/attachment resources into `_images/`/`_attachments/` next to each page and rewrite the links; off keeps the original Graph URLs |
 
 Troubleshooting: activation errors appear in **Help → Toggle Developer Tools**
 (console); Graph errors/retries are logged in the "OneNote Export" output

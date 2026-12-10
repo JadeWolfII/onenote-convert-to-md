@@ -102,6 +102,7 @@ CLI (`onenote-convert-to-md`).
 | `onenoteConvert.codeLanguageConfidence` | `0.2` | minimum ML detection confidence (0–1) for a language tag |
 | `onenoteConvert.codeLanguageExclude` | `["markdown"]` | languages never tagged on fences; `[]` tags everything |
 | `onenoteConvert.sqlDialects` | `false` | refine `sql` fences to `plsql`/`tsql`/… (Obsidian only highlights plain `sql`) |
+| `onenoteConvert.downloadResources` | `true` | download image/attachment resources into `_images/`/`_attachments/` next to each page and rewrite the links; off keeps the original Graph URLs |
 
 The companion CLI (`npm start -- …` in the repository root) supports the
 same options via flags and a `.onenote-convert-md.json` settings file —

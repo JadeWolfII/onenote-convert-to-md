@@ -167,7 +167,7 @@ test("grouped schema: all groups parse into the flat config", async (t) => {
       codeLanguageConfidence: 0.5, codeLanguageExclude: ["markdown", "sql"],
     },
     debug: { saveSourceHtmlFiles: 1 },
-    convert: { outToSourceParent: true },
+    convert: { outToSourceParent: true, downloadResources: false },
   }));
   const { config, warnings } = await loadConfigFile(file, true);
   assert.deepEqual(warnings, []);
@@ -179,6 +179,7 @@ test("grouped schema: all groups parse into the flat config", async (t) => {
     codeLanguageConfidence: 0.5, codeLanguageExclude: ["markdown", "sql"],
     debugSource: true,
     outToSourceParent: true,
+    downloadResources: false,
   });
 });
 
@@ -207,6 +208,19 @@ test("grouped key wins over the same legacy flat key (and warns)", async (t) => 
   const { config, warnings } = await loadConfigFile(file, true);
   assert.equal(config.debugSource, true);
   assert.ok(warnings.some((w) => w.includes('"debugSource" moved')));
+});
+
+test("convert.downloadResources is a boolean key (warns otherwise)", async (t) => {
+  const dir = await tempDir(t);
+  const file = path.join(dir, "s.json");
+  await fs.writeFile(file, JSON.stringify({ convert: { downloadResources: false } }));
+  const { config: ok, warnings: w1 } = await loadConfigFile(file, true);
+  assert.equal(ok.downloadResources, false);
+  assert.deepEqual(w1, []);
+  await fs.writeFile(file, JSON.stringify({ convert: { downloadResources: "yes" } }));
+  const { config: bad, warnings: w2 } = await loadConfigFile(file, true);
+  assert.equal(bad.downloadResources, undefined);
+  assert.ok(w2.some((w) => w.includes("convert.downloadResources")));
 });
 
 test("outToSourceParent is a boolean key (warns otherwise)", async () => {

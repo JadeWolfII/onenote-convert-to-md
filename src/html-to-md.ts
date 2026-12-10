@@ -26,6 +26,13 @@ export interface MdOptions {
    */
   attachmentResolver?: (href: string, text: string) => string | null;
   /**
+   * Maps a downloadable resource URL (img `src`/`data-fullres-src`,
+   * `<object data>`) to its local path for RAW HTML regions (web pastes,
+   * which are serialized back to HTML verbatim). Return null to keep the
+   * original URL. Normal (non-paste) images go through `imageResolver`.
+   */
+  resourceUrlResolver?: (url: string) => string | null;
+  /**
    * How to render OneNote highlights (span background-color): "mark"
    * (default) emits `==text==`; "color" keeps the highlight color as
    * `<mark style="background-color:…">text</mark>`.
@@ -89,7 +96,31 @@ function webPasteUrl(el: Element): string | null {
 
 const VOID_ELEMENTS = new Set(["br", "hr", "img", "input", "meta", "link", "area", "base", "col", "embed", "source", "track", "wbr"]);
 
-function serializeNode(node: Node): string {
+/**
+ * Style properties that pin an element to a fixed spot/size on the OneNote
+ * page canvas. In a raw-HTML web paste they only break the Markdown note's
+ * flow (content overlapping / overflowing), so divs are serialized without
+ * them; colors, fonts, borders etc. survive.
+ */
+const POSITION_SIZE_PROPS = new Set([
+  "position", "left", "top", "right", "bottom",
+  "width", "height", "min-width", "min-height", "max-width", "max-height",
+]);
+
+/** Drops position/size declarations from a style attribute value. */
+function stripLayoutStyle(css: string): string {
+  return css
+    .split(";")
+    .filter((decl) => {
+      if (!decl.trim()) return false;
+      const m = /^\s*([a-zA-Z-]+)\s*:/.exec(decl);
+      return !(m && POSITION_SIZE_PROPS.has(m[1].toLowerCase()));
+    })
+    .map((decl) => decl.trim())
+    .join(";");
+}
+
+function serializeNode(node: Node, resolveUrl?: (url: string) => string | null): string {
   if (node.type === "text") {
     return node.text
       .replace(/&/g, "&amp;")
@@ -104,10 +135,26 @@ function serializeNode(node: Node): string {
       .replace(/\ufeff/g, "");
   }
   const attrs = Object.entries(node.attrs)
-    .map(([k, v]) => ` ${k}="${v.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"`)
+    .map(([k, v]) => {
+      let val = v;
+      if (k === "style" && node.name === "div") {
+        val = stripLayoutStyle(val);
+        if (!val) return ""; // layout-only style — drop the attribute entirely
+      }
+      // downloaded resources keep working in the raw paste: rewrite their
+      // URLs to the local files (img src/fullres, object attachment data)
+      if (
+        resolveUrl &&
+        ((node.name === "img" && (k === "src" || k === "data-fullres-src")) ||
+          (node.name === "object" && k === "data"))
+      ) {
+        val = resolveUrl(v) ?? v;
+      }
+      return ` ${k}="${val.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"`;
+    })
     .join("");
   if (VOID_ELEMENTS.has(node.name)) return `<${node.name}${attrs}>`;
-  return `<${node.name}${attrs}>${node.children.map(serializeNode).join("")}</${node.name}>`;
+  return `<${node.name}${attrs}>${node.children.map((c) => serializeNode(c, resolveUrl)).join("")}</${node.name}>`;
 }
 
 /** Neutralizes active content in pasted web HTML (viewers render it as HTML). */
@@ -126,8 +173,8 @@ function sanitizeWebPaste(html: string): string {
  * invisible in the rendered page, and code-language detection skips the
  * region (thorough/marked scopes) so the paste is not mis-tagged as code.
  */
-function webPasteMd(el: Element, url: string): string {
-  const raw = sanitizeWebPaste(serializeNode(el));
+function webPasteMd(el: Element, url: string, resolveUrl?: (url: string) => string | null): string {
+  const raw = sanitizeWebPaste(serializeNode(el, resolveUrl));
   return `\n\n<!-- onenote-web-paste: ${htmlCommentText(url)} -->\n${raw}\n<!-- /onenote-web-paste -->\n\n`;
 }
 
@@ -719,7 +766,7 @@ function render(node: Node, opts: MdOptions): string {
     // Web page pasted into OneNote (has a "From <url>" cite): keep the raw
     // HTML so the Markdown viewer renders it with its original styling.
     const pasteUrl = webPasteUrl(el);
-    if (pasteUrl !== null) return webPasteMd(el, pasteUrl);
+    if (pasteUrl !== null) return webPasteMd(el, pasteUrl, opts.resourceUrlResolver);
     const inner = blockInner(el, opts);
     // A block that contains only attachment cross-links adds nothing — the
     // trailing "## Attachments" section already lists them.
@@ -729,7 +776,7 @@ function render(node: Node, opts: MdOptions): string {
   if (BLOCK.has(el.name)) {
     if (el.name !== "pre" && isMonoBlock(el)) return monoBlockMd(el);
     const pasteUrl = webPasteUrl(el);
-    if (pasteUrl !== null) return webPasteMd(el, pasteUrl);
+    if (pasteUrl !== null) return webPasteMd(el, pasteUrl, opts.resourceUrlResolver);
     const inner = blockInner(el, opts);
     if (ATTACHMENT_LINK_ONLY.test(inner)) return "";
     // a paragraph with only whitespace/&nbsp; content is an intentional blank
@@ -962,16 +1009,16 @@ export function htmlToMd(html: string, opts: MdOptions = {}): string {
     effective = {
       ...opts,
       linkResolver: (href, text) => {
-        if (RESOURCE_URL.test(href)) {
-          const local = opts.attachmentResolver!(href, text);
-          if (local) {
-            if (!seen.has(href)) {
-              seen.add(href);
-              hoisted.push({ text, path: local });
-            }
-            const label = text.replace(/\[/g, "\\[").replace(/\]/g, "\\]");
-            return `[${label}](#attachments)`;
+        // Any href the attachment resolver downloaded (Graph resource URL or,
+        // in offline convert, a web object) is hoisted — not just RESOURCE_URL.
+        const local = opts.attachmentResolver!(href, text);
+        if (local) {
+          if (!seen.has(href)) {
+            seen.add(href);
+            hoisted.push({ text, path: local });
           }
+          const label = text.replace(/\[/g, "\\[").replace(/\]/g, "\\]");
+          return `[${label}](#attachments)`;
         }
         return inner?.(href, text) ?? null;
       },
@@ -1046,9 +1093,14 @@ const RESOURCE_URL = /\/resources\/[^/?#]+\/(?:\$value|content)(?:[/?#]|$)/i;
  * OneNote renders file attachments as
  * `<object data-attachment="file.txt" data=".../resources/{id}/$value">`
  * and sometimes as `<a href=".../resources/{id}/content">file.txt</a>`;
- * ordinary web links are not attachments.
+ * ordinary web links are not attachments. With `webObjects`, an
+ * `<object data-attachment>` whose `data` is any http(s) URL also counts
+ * (offline convert, where attachments may point at the web).
  */
-export function extractAttachmentLinks(html: string): AttachmentLink[] {
+export function extractAttachmentLinks(
+  html: string,
+  opts?: { webObjects?: boolean },
+): AttachmentLink[] {
   const root = parseHtml(html);
   const out: AttachmentLink[] = [];
   const seen = new Set<string>();
@@ -1063,7 +1115,9 @@ export function extractAttachmentLinks(html: string): AttachmentLink[] {
         }
       } else if (child.name === "object") {
         const href = child.attrs["data"] ?? "";
-        if (href && RESOURCE_URL.test(href) && !seen.has(href)) {
+        const isAttachment =
+          RESOURCE_URL.test(href) || (opts?.webObjects === true && /^https?:\/\//i.test(href));
+        if (href && isAttachment && !seen.has(href)) {
           seen.add(href);
           out.push({ href, text: child.attrs["data-attachment"] ?? "" });
         }

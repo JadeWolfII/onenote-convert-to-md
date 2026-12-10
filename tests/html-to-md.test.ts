@@ -336,6 +336,43 @@ test("extractAttachmentLinks finds <a> and <object> resource links, in order", (
   assert.deepEqual(extractAttachmentLinks(`<a href="onenote:#page">x</a>`), []);
 });
 
+test("extractAttachmentLinks webObjects: <object data-attachment> with any http(s) data URL counts", () => {
+  const html = `<object data-attachment="file.zip" data="https://files.example.com/file.zip"/>` +
+    `<object data-attachment="local.bin" data="onenote:#x"/>` +
+    `<a href="https://example.com/page">web</a>`;
+  // default: web object data URLs are not attachments
+  assert.deepEqual(extractAttachmentLinks(html), []);
+  assert.deepEqual(extractAttachmentLinks(html, { webObjects: true }), [
+    { href: "https://files.example.com/file.zip", text: "file.zip" },
+  ]);
+});
+
+test("web-paste raw HTML: resourceUrlResolver rewrites img src/data-fullres-src and object data to local paths", () => {
+  const img = "https://graph.example/onenote/resources/r1/$value";
+  const att = "https://graph.example/onenote/resources/r2/$value";
+  const html =
+    `<div><p>Pasted <img alt="shot" width="480" src="${img}" data-fullres-src="${img}" data-src-type="image/png"/> here</p>` +
+    `<p><object data-attachment="report.pdf" data="${att}"/></p>` +
+    `<p><cite>From &lt;<a href="https://example.com">https://example.com</a>&gt;</cite></p></div>`;
+  const resolve = (url: string) =>
+    url === img ? "_images/Page_1.png" : url === att ? "_attachments/report.pdf" : null;
+  const md = htmlToMd(html, { resourceUrlResolver: resolve });
+  assert.match(md, /<img alt="shot" width="480" src="_images\/Page_1\.png" data-fullres-src="_images\/Page_1\.png" data-src-type="image\/png">/);
+  assert.match(md, /<object data-attachment="report\.pdf" data="_attachments\/report\.pdf"><\/object>/);
+  assert.doesNotMatch(md, /graph\.example/, "no original resource URLs left in the paste region");
+  // without a resolver the original URLs pass through untouched
+  const md2 = htmlToMd(html);
+  assert.ok(md2.includes(`src="${img}"`), "original src kept without resolver");
+});
+
+test("attachmentResolver hoists a web <object data-attachment> too (not only Graph resource URLs)", () => {
+  const md = htmlToMd(
+    `<div><p>See <object data-attachment="file.zip" data="https://files.example.com/file.zip"/> now.</p></div>`,
+    { attachmentResolver: (href) => (href === "https://files.example.com/file.zip" ? "_attachments/file.zip" : null) },
+  );
+  assert.equal(md, "See [file.zip](#attachments) now.\n\n## Attachments\n\n- [file.zip](_attachments/file.zip)");
+});
+
 test("table becomes a pipe table", () => {
   const html = `<table><tr><th>Name</th><th>Age</th></tr><tr><td>Al|ice</td><td>30</td></tr></table>`;
   assert.equal(
@@ -519,12 +556,24 @@ test("web-pasted block (From <url> cite) is emitted as raw HTML between marker c
     `<p><cite style="color:#595959">From &lt;<a href="https://example.com/page">https://example.com/page</a>&gt;</cite></p></div>` +
     `<div style="position:absolute;top:200pt"><p>Normal note text</p></div>`;
   const md = htmlToMd(html);
-  assert.match(md, /<!-- onenote-web-paste: https:\/\/example\.com\/page -->\n<div style="position:absolute;top:10pt">/);
+  // the paste div's position style is stripped (layout-only → attribute dropped)
+  assert.match(md, /<!-- onenote-web-paste: https:\/\/example\.com\/page -->\n<div>/);
   assert.match(md, /<span style="color:#2a2a2a">Pasted <b>text<\/b><\/span>/);
   assert.match(md, /<cite style="color:#595959">From &lt;<a href="https:\/\/example\.com\/page">https:\/\/example\.com\/page<\/a>&gt;<\/cite>/);
   assert.match(md, /<!-- \/onenote-web-paste -->/);
   // the normal block is unaffected and stays outside the paste region
   assert.ok(md.indexOf("Normal note text") > md.indexOf("<!-- /onenote-web-paste -->"));
+});
+
+test("web-paste divs lose position/size styles but keep the rest", () => {
+  const html =
+    `<div style="position:absolute;left:48px;top:115px;width:624px">` +
+    `<div style="position:absolute;left:48px;top:115px;width:624px;color:#333;background-color:#ffe">inner</div>` +
+    `<p><cite>From &lt;<a href="https://example.com">https://example.com</a>&gt;</cite></p></div>`;
+  const md = htmlToMd(html);
+  // layout-only style attribute dropped entirely
+  assert.match(md, /<div>\n?<div style="color:#333;background-color:#ffe">inner<\/div>/);
+  assert.doesNotMatch(md, /position\s*:|left\s*:|top\s*:|width\s*:|height\s*:/i);
 });
 
 test("web-paste raw HTML is sanitized: script/style blocks, on*= handlers, javascript: URLs", () => {

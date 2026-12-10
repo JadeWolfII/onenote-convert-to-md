@@ -2,7 +2,7 @@
   "name": "onenote-convert-to-md",
   "displayName": "OneNote to Markdown",
   "description": "Export OneNote notebooks to a Markdown file tree — sidebar notebook/section picker with checkboxes, sign-in, export with progress.",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "license": "MIT",
   "publisher": "JadeWolfII",
@@ -194,6 +194,11 @@
           "type": "boolean",
           "default": false,
           "description": "Refine sql fences to sub-dialect tags (plsql/tsql/psql/mysql/sqlite). Off by default."
+        },
+        "onenoteConvert.downloadResources": {
+          "type": "boolean",
+          "default": true,
+          "description": "Download image/attachment resources into _images/ and _attachments/ next to each exported page and rewrite the links to the local files. When off, resources keep their original (authenticated Graph) URLs and are not listed in the dry-run manifest."
         }
       }
     }

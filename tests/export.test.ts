@@ -733,6 +733,57 @@ test("debugSource writes the raw page HTML to _source/<page>.html; dry-run lists
   await assert.rejects(fs.stat(path.join(dir3, "NB"))); // dry-run writes nothing
 });
 
+test("web-paste region: downloaded img/object URLs inside the raw HTML are rewritten to _images/_attachments", async (t) => {
+  const html =
+    `<div style="position:absolute;top:0pt"><p>Pasted content <img alt="shot" src="${R1}" data-fullres-src="${R1}"/></p>` +
+    `<p><object data-attachment="report.pdf" data="${R2}"/></p>` +
+    `<p><cite style="color:#595959">From &lt;<a href="https://example.com/page">https://example.com/page</a>&gt;</cite></p></div>`;
+  const api: OneNoteApi = {
+    listNotebooks: async () => [{ id: "nb-1", displayName: "NB" }],
+    listSections: async () => [{ id: "s-1", displayName: "S" }],
+    listSectionGroups: async () => [],
+    listChildSectionGroups: async () => [],
+    listSectionsInGroup: async () => [],
+    listPages: async () => [{ id: "p-1", title: "Pasted page" }],
+    getPageHtml: async () => html,
+    fetchResource: async (url: string) => {
+      const data = url === R2 ? Buffer.from("%PDF-1.4 x") : Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]);
+      return { data, contentType: "application/octet-stream" };
+    },
+  };
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-pasteres-"));
+  t.after(async () => fs.rm(outDir, { recursive: true, force: true }));
+  const result = await exportNotebook(api, { notebook: "nb-1", outDir });
+  const md = await fs.readFile(path.join(result.notebookDir, "S", "Pasted page.md"), "utf8");
+  // the raw paste HTML now references the local files, not the Graph URLs
+  assert.ok(md.includes('src="_images/Pasted%20page_1.png"'), `img src rewritten:\n${md}`);
+  assert.ok(md.includes('data-fullres-src="_images/Pasted%20page_1.png"'), "fullres src rewritten");
+  assert.ok(md.includes('data="_attachments/report.pdf"'), "object data rewritten");
+  assert.ok(!md.includes("graph.example"), "no Graph URLs left in the md");
+  assert.deepEqual((await fs.readdir(path.join(result.notebookDir, "S", "_images"))).sort(), ["Pasted page_1.png"]);
+  assert.deepEqual(await fs.readdir(path.join(result.notebookDir, "S", "_attachments")), ["report.pdf"]);
+});
+
+test("downloadResources:false keeps original resource URLs, writes no _images/_attachments, manifest lists none", async (t) => {
+  const outDir = await fs.mkdtemp(path.join(repoRoot, "knowledge/temp/export-nodl-"));
+  t.after(async () => fs.rm(outDir, { recursive: true, force: true }));
+  const api = makeApi();
+  let fetches = 0;
+  const counting = { ...api, fetchResource: async (url: string) => { fetches++; return api.fetchResource(url); } };
+  const result = await exportNotebook(counting, { notebook: "nb-1", outDir, downloadResources: false });
+  assert.equal(fetches, 0, "no resource download attempted");
+  assert.equal(result.images, 0);
+  assert.equal(result.attachments, 0);
+  const tree = (await fs.readdir(result.notebookDir, { recursive: true })).map(String);
+  assert.ok(!tree.some((f) => f.includes("_images") || f.includes("_attachments")), `no resource dirs:\n${tree}`);
+  const md = await fs.readFile(path.join(result.notebookDir, "Projects", "Meeting notes.md"), "utf8");
+  assert.match(md, new RegExp(`!\\[chart\\]\\(${R1.replace(/[/.$]/g, "\\$&")}\\)`), "original img src kept");
+  assert.match(md, /report\.pdf\]\(https:\/\/graph\.example\/onenote\/resources\/r2\/\$value\)/, "original attachment href kept");
+  // dry-run manifest lists no image/attachment entries either
+  const dry = await exportNotebook(counting, { notebook: "nb-1", outDir: path.join(outDir, "dry"), downloadResources: false, dryRun: true });
+  assert.ok(dry.manifest!.every((m) => m.kind === "page" || m.kind === "source"), `only pages in manifest:\n${JSON.stringify(dry.manifest)}`);
+});
+
 test("failed image download falls back to an existing _images/<page>_<n>.* file instead of the Graph URL", async (t) => {
   const imgHtml = '<p>text</p><p><img src="https://graph.example/r1/content" alt="shot"/></p>';
   const mkFailingApi = (html: string): OneNoteApi => ({

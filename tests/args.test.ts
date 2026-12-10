@@ -119,6 +119,13 @@ test("convert command and --source flag", () => {
   assert.equal(eq.out, "./out.md");
 });
 
+test("--download-resources / --no-download-resources", () => {
+  assert.equal(parseArgs(["convert", "--download-resources"]).downloadResources, true);
+  assert.equal(parseArgs(["convert", "--no-download-resources"]).downloadResources, false);
+  assert.equal(parseArgs(["convert", "--no-download-resources=false"]).downloadResources, false);
+  assert.equal(parseArgs(["convert"]).downloadResources, undefined);
+});
+
 test("--sql-dialects / --no-sql-dialects", () => {
   assert.equal(parseArgs(["--sql-dialects"]).sqlDialects, true);
   assert.equal(parseArgs(["--no-sql-dialects"]).sqlDialects, false);

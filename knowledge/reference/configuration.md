@@ -31,13 +31,16 @@ copyable template: `onenote-convert-md.example.json` (repo root).
 | `dryRun` | bool | `false` | enforced: manifest + diff, writes nothing (DONE) |
 | `codeLanguageDetection` | `marked`\|`thorough`\|`aggressive`\|`off` | `marked` | ML language tag on code fences; `thorough` also tests whole plain-text segments (`src/code-lang.ts`) |
 | `codeLanguageConfidence` | number 0–1 | `0.2` | min confidence for a tag; ≥ 0.5 recommended with `aggressive` |
+| `outToSourceParent` | bool | `false` | `convert` only: .md into the parent of the source file's folder (`"convert"` group) |
+| `downloadResources` | bool | `true` | `convert` only: download http(s) img/attachment resources into `_images`/`_attachments` (`"convert"` group; Graph URLs need clientId) |
 
 ## CLI flags
 
 `list` | `export` (default) · `--notebook/-n` · `--out/-o` · `--client-id` ·
 `--all` · `--config` · `--dry-run` · `--on-conflict` · `--sections` ·
 `--frontmatter/--no-frontmatter` · `--link-style` · `--highlight-style` ·
-`--code-language-detection` · `--code-language-confidence` · `-h/--help`.
+`--code-language-detection` · `--code-language-confidence` · `--debug-source` ·
+`--download-resources`/`--no-download-resources` (convert only) · `-h/--help`.
 Both `--flag value` and `--flag=value` forms work (`src/args.ts`); `~` is
 expanded for `--out` and `--config`. Via npm, always `npm start -- <args>` —
 without `--` npm drops the args and the config file is never read (classic

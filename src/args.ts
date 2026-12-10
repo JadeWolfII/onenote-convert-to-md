@@ -31,6 +31,8 @@ export interface Args {
   codeLanguageExclude?: string;
   /** Debug mode: save raw OneNote HTML per page to `_source/`. */
   debugSource?: boolean;
+  /** Convert: download img/attachment resources into _images/_attachments (from `--download-resources` / `--no-download-resources`). */
+  downloadResources?: boolean;
   /** Refine sql fences to sub-dialect tags (from `--sql-dialects`). */
   sqlDialects?: boolean;
   help?: boolean;
@@ -116,6 +118,12 @@ export function parseArgs(argv: string[]): Args {
         break;
       case "--debug-source":
         args.debugSource = true;
+        break;
+      case "--download-resources":
+        args.downloadResources = true;
+        break;
+      case "--no-download-resources":
+        args.downloadResources = false;
         break;
       case "--sql-dialects":
         args.sqlDialects = true;

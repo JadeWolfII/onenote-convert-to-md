@@ -33,7 +33,7 @@ Keys live inside category groups (see the example file):
                "codeLanguageDetection": "marked", "codeLanguageConfidence": 0.2,
                "codeLanguageExclude": ["markdown"] },
   "debug":   { "saveSourceHtmlFiles": false },
-  "convert": { "outToSourceParent": false }
+  "convert": { "outToSourceParent": false, "downloadResources": true }
 }
 ```
 
@@ -113,6 +113,7 @@ accept both `--flag value` and `--flag=value`; via npm always put `--` after
 | `format.sqlDialects` | boolean | `false` | refine `sql` fences to sub-dialect tags (`plsql`/`tsql`/…) — off by default because Obsidian only highlights plain `sql` |
 | `debug.saveSourceHtmlFiles` | boolean or 1/0 | `false` | save each page's raw OneNote HTML to `<pageDir>/_source/<page>.html` |
 | `convert.outToSourceParent` | boolean | `false` | `convert` only: write the .md into the parent folder of the source file's folder (next to `_source/`) |
+| `convert.downloadResources` | boolean | `true` | `convert` only: download img/attachment resources with an http(s) src/href into `_images/`/`_attachments/` next to the output .md and rewrite the links (Graph URLs need a client id; internet URLs download directly) |
 
 ### `frontmatter` (default `true`)
 
@@ -274,6 +275,19 @@ lands next to `_source/`, i.e. where the original note's .md belongs in a
 full export. Precedence: an explicit `--out` wins over this toggle, the
 toggle wins over `outDir`; without either, the .md goes next to the source
 file.
+
+### `convert.downloadResources` (default `true`) — `convert` only
+
+When `true`, the `convert` command downloads every image (`<img src>`) and
+file attachment (`<object data-attachment>` / resource link) whose URL is
+http(s) into `_images/<page>_<n>.<ext>` / `_attachments/<name>` next to the
+output .md and rewrites the Markdown links to the local files. Plain
+internet URLs are fetched directly; Graph resource URLs
+(`graph.microsoft.com/…/onenote/resources/…`) go through the authenticated
+client and need a client id — without one (or on a failed download) the
+original URL is kept with a warning. `onenote:` and other non-http
+references are never downloaded. Set `false` (or pass
+`--no-download-resources`) to keep the original src/href always.
 
 ### `dryRun` (default `false`)
 

@@ -25,6 +25,7 @@
     "saveSourceHtmlFiles": false
   },
   "convert": {
-    "outToSourceParent": false
+    "outToSourceParent": false,
+    "downloadResources": true
   }
 }

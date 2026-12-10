@@ -1,17 +1,26 @@
 // Local single-note conversion: converts one stored OneNote page HTML file
-// (e.g. a `_source/<page>.html` dump written with --debug-source) to Markdown
-// without any Graph API call — for fast iteration on the converter itself.
+// (e.g. a `_source/<page>.html` dump written with --debug-source) to Markdown.
 //
 //   onenote-convert-to-md convert --source <file.html> [--out <file.md|dir>]
 //
-// Images and attachments keep their original src/href (Graph resource URLs
-// cannot be downloaded without a token) and internal onenote: links stay
-// as-is; the page title is the source file's base name.
+// Internal onenote: links stay as-is and the page title is the source file's
+// base name. Images/attachments with an http(s) src/href are downloaded into
+// `_images/` / `_attachments/` next to the output .md and the links are
+// rewritten (pass a fetchResource; Graph resource URLs need an authenticated
+// one, plain internet URLs are fetched directly); non-http references and
+// failed downloads keep their original src/href.
 
 import path from "node:path";
 import { extractTags, htmlToMd } from "./html-to-md.ts";
 import { detectCodeLanguages, tidyProseEntities } from "./code-lang.ts";
 import { frontmatterBlock } from "./frontmatter.ts";
+import { sanitizeFilename } from "./sanitize.ts";
+import {
+  downloadPageResources,
+  freshResourceDirState,
+  type ConflictPolicy,
+  type ResourceFetcher,
+} from "./resources.ts";
 
 /**
  * Resolves the `convert` command's output file. Precedence:
@@ -63,23 +72,69 @@ export interface LocalConvertOptions {
   codeLanguageExclude?: string[];
   /** Refine detected `sql` fences to sub-dialect tags (default: false). */
   sqlDialects?: boolean;
+  /**
+   * Download img/attachment resources with an http(s) src/href into
+   * `<pageDir>/_images` / `_attachments` and rewrite the links to the local
+   * files (default: true when both fetchResource and pageDir are given;
+   * disable with false to keep the original src/href). Non-http references
+   * (onenote: links, relative paths) and failed downloads are kept as-is.
+   */
+  downloadResources?: boolean;
+  /** Directory of the output .md file — `_images`/`_attachments` go next to it. */
+  pageDir?: string;
+  /** Base name for `<page>_<n>.<ext>` image files (default: sanitized title). */
+  pageBase?: string;
+  /**
+   * Downloads one resource URL → bytes + content type. Graph resource URLs
+   * need an authenticated fetcher (a Graph client); plain internet URLs can
+   * be fetched directly. Only http(s) URLs reach this.
+   */
+  fetchResource?: ResourceFetcher;
+  /** Policy for existing _images/_attachments files (default: "skip"). */
+  onConflict?: ConflictPolicy;
   log?: (message: string) => void;
 }
 
 /**
  * Converts one stored page HTML string to a full Markdown document. Mirrors
- * the per-page pipeline in export.ts (htmlToMd → code-language post-pass →
- * title → frontmatter), minus everything that needs Graph (resource
- * downloads, internal-link rewriting).
+ * the per-page pipeline in export.ts (resource downloads → htmlToMd →
+ * code-language post-pass → title → frontmatter). Internal-link rewriting
+ * needs the export's page map and stays Graph-only; resource downloads work
+ * here whenever a fetchResource + pageDir are supplied.
  */
 export async function convertSourceHtml(
   html: string,
   opts: LocalConvertOptions,
 ): Promise<string> {
   const log = opts.log ?? (() => {});
+  // Download resources first, so the converter can rewrite them to local
+  // paths. Without fetchResource/pageDir (or with downloadResources: false)
+  // images/attachments keep their original src/href, onenote: links stay.
+  let imageResolver: ((src: string, alt: string) => string | null) | undefined;
+  let attachmentResolver: ((href: string, text: string) => string | null) | undefined;
+  let resourceUrlResolver: ((url: string) => string | null) | undefined;
+  if ((opts.downloadResources ?? true) && opts.fetchResource && opts.pageDir) {
+    const downloaded = await downloadPageResources(html, {
+      pageDir: opts.pageDir,
+      pageBase: opts.pageBase ?? sanitizeFilename(opts.title),
+      fetchResource: opts.fetchResource,
+      onConflict: opts.onConflict ?? "skip",
+      log,
+      state: freshResourceDirState(),
+      webAttachments: true,
+    });
+    imageResolver = (src, alt) => {
+      const local = downloaded.imagePaths.get(src);
+      return local ? `![${alt}](${local})` : null;
+    };
+    attachmentResolver = (href) => downloaded.attachmentPaths.get(href) ?? null;
+    resourceUrlResolver = (url) =>
+      downloaded.imagePaths.get(url) ?? downloaded.attachmentPaths.get(url) ?? null;
+  }
   let body = htmlToMd(html, {
-    // No resolvers: images/attachments keep original src/href, onenote:
-    // links are left untouched.
+    imageResolver,
+    attachmentResolver,
+    resourceUrlResolver,
     highlightStyle: opts.highlightStyle,
   }).trim();
   // Async post-pass: tag bare code fences with the detected language

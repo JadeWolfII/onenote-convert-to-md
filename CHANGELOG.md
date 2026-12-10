@@ -5,6 +5,45 @@ All notable changes to this project are documented here. The format follows
 the **VS Code extension** releases (the `.vsix` in `vscode-extension/`); the
 CLI in the repo root rides along and is tagged with the same versions.
 
+## [0.1.5] — Unreleased
+
+### Added
+
+- **`convert` command downloads resources into `_images/` / `_attachments/`** —
+  img `src` and attachment hrefs that are http(s) URLs are downloaded next to
+  the output .md (extension sniffed from the bytes) and the Markdown links
+  are rewritten to the local files; attachments are hoisted to a trailing
+  `## Attachments` section exactly like in `export`. Plain internet URLs are
+  fetched directly, Graph resource URLs (`graph.microsoft.com/…/onenote/
+  resources/…`) through the signed-in client when a client id is configured —
+  without one, or on a failed download, the original URL is kept with a
+  warning. `onenote:` and other non-http references are never downloaded.
+  On by default; disable with `--no-download-resources` or
+  `"convert": { "downloadResources": false }`. The download logic is now
+  shared with `export` in `src/resources.ts`.
+- **`downloadResources` option for `export` too** — new core
+  `ExportOptions.downloadResources` (default `true`; the CLI flag and the
+  `convert.downloadResources` settings key now apply to `export` as well:
+  when off, resources keep their original Graph URLs and the dry-run
+  manifest lists no image/attachment entries) and a new **VS Code extension
+  setting `onenoteConvert.downloadResources`** (default `true`) passed to
+  every export.
+
+### Fixed
+
+- **Web-paste raw HTML: divs no longer carry OneNote position/size styles** —
+  `position`, `left`/`top`/`right`/`bottom`, `width`/`height` (incl.
+  min-/max-) are stripped from `<div style="…">` inside `onenote-web-paste`
+  regions (the attribute is dropped when nothing else remains), so absolute
+  canvas coordinates like `position:absolute;left:48px;top:115px;width:624px`
+  can no longer break the rendered Markdown note. Colors, fonts, borders
+  etc. survive.
+- **Raw web-paste regions no longer keep dead Graph resource URLs** — when
+  resources inside a paste were downloaded, the serialized HTML's img
+  `src`/`data-fullres-src` and `<object data>` are rewritten to the local
+  `_images/`/`_attachments/` paths (new `MdOptions.resourceUrlResolver`);
+  without a download the original URL is kept.
+
 ## [0.1.4] — 2026-12-08
 
 ### Added

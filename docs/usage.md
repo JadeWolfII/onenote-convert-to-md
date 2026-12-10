@@ -51,7 +51,7 @@ environment variable; a settings-file `clientId` also works (see below).
 |---|---|
 | `list` | print all notebooks (`name<TAB>id`) |
 | `export` (default) | export a notebook |
-| `convert` | convert ONE stored source file locally — no Graph call, no sign-in (see below) |
+| `convert` | convert ONE stored source file (see below) |
 | `--notebook, -n <name\|id>` | notebook to export (required unless `--all` / `all`) |
 | `--source <file.html>` | stored OneNote page HTML to convert (`convert`; e.g. a `_source/<page>.html` saved with `--debug-source`) |
 | `--out, -o <dir>` | output directory (default `./onenote-export`); for `convert`: a `.md` file or a directory, default `<sourceDir>/<sourceBase>.md` |
@@ -68,6 +68,7 @@ environment variable; a settings-file `clientId` also works (see below).
 | `--code-language-exclude <a,b>` | comma-separated languages never tagged (default: `markdown`) |
 | `--sql-dialects` / `--no-sql-dialects` | refine `sql` fences to `plsql`/`tsql`/… (default: off) |
 | `--debug-source` | save each page's raw OneNote HTML to `<pageDir>/_source/<page>.html` (default: off) |
+| `--download-resources` / `--no-download-resources` | `convert` only: download img/attachment resources with an http(s) src/href into `_images/`/`_attachments/` next to the output .md and rewrite the links (default: on; Graph URLs need a client id, internet URLs download directly) |
 | `--config <path>` | settings file path (default: `.onenote-convert-md.json` in the cwd; `~` expanded) |
 | `-h, --help` | usage summary |
 
@@ -84,10 +85,11 @@ npm start -- convert --source ./dump.html --out=./converted/d.md   # out = .md f
 ```
 
 `convert` turns **one already stored OneNote page HTML file** (for example a
-`_source/<page>.html` saved by `--debug-source`) into a Markdown file —
-**without any Graph API call or sign-in**, so it is the fast loop for
-testing converter changes: dump a page once with `--debug-source`, then
-re-run `convert` on it while iterating.
+`_source/<page>.html` saved by `--debug-source`) into a Markdown file — the
+fast loop for testing converter changes: dump a page once with
+`--debug-source`, then re-run `convert` on it while iterating. No sign-in is
+required unless the stored HTML references Graph resource URLs (those are
+downloaded through an authenticated client when a client id is set).
 
 - Output defaults to `<sourceDir>/<sourceBase>.md` next to the source file;
   `--out` accepts a `.md` file path or a directory. With the settings key
@@ -98,11 +100,17 @@ re-run `convert` on it while iterating.
 - The note title is the source file's base name (unless the body already
   starts with an H1); frontmatter carries title + tags extracted from the
   HTML (no created/modified dates are available locally).
-- Images and attachments keep their original `src`/`href` (Graph resource
-  URLs cannot be downloaded without a token) and internal `onenote:` links
-  are left as-is.
-- `--frontmatter`, `--highlight-style` and the `--code-language-*` flags
-  work exactly as in `export`.
+- Images and attachments with an **http(s) `src`/`href`** are downloaded into
+  `_images/<page>_<n>.<ext>` / `_attachments/<name>` next to the output .md
+  (extension sniffed from the bytes) and the links are rewritten — plain
+  internet URLs are fetched directly, Graph resource URLs (`…/onenote/
+  resources/…/$value`) via the signed-in client when a client id is
+  configured. Without a client id, or when a download fails, the original
+  URL is kept with a warning. Internal `onenote:` links and other non-http
+  references are always left as-is. Disable with `--no-download-resources`
+  (or `"convert": { "downloadResources": false }`).
+- `--frontmatter`, `--highlight-style`, `--on-conflict` and the
+  `--code-language-*` flags work exactly as in `export`.
 
 ## The settings file (config)
 

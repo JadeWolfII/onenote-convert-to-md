@@ -16,7 +16,6 @@
 // `_attachments` live next to the page's own .md file.
 
 import fs from "node:fs/promises";
-import { existsSync } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import {
@@ -27,12 +26,13 @@ import {
   htmlToMd,
   mdLink,
 } from "./html-to-md.ts";
-import { detectExtension, extFromUrl } from "./filetype.ts";
+import { extFromUrl } from "./filetype.ts";
 import { detectCodeLanguages, tidyProseEntities } from "./code-lang.ts";
 import { frontmatterBlock, parseFrontmatter } from "./frontmatter.ts";
 import type { OneNoteApi } from "./graph/client.ts";
 import type { PageMeta, Section, SectionGroup } from "./model.ts";
 import { abbreviateName, sanitizeFilename, uniqueName } from "./sanitize.ts";
+import { baseNameFromUrl, downloadPageResources, resolveConflict } from "./resources.ts";
 
 export interface ExportOptions {
   /** Notebook name or id. */
@@ -116,6 +116,13 @@ export interface ExportOptions {
    * output looks wrong (default: false).
    */
   debugSource?: boolean;
+  /**
+   * Download image/attachment resources into `_images/`/`_attachments/` and
+   * rewrite the links to the local files (default: true). When false,
+   * resources keep their original (authenticated Graph) URLs and the
+   * dry-run manifest lists no image/attachment entries.
+   */
+  downloadResources?: boolean;
   /**
    * Called for each page as it is written (write pass only — not in dry-run)
    * with the 1-based page index, the total planned page count, the page title
@@ -224,58 +231,6 @@ async function shaOfPlanned(notebookDir: string, rel: string): Promise<string | 
     // directory does not exist — nothing on disk
   }
   return null;
-}
-
-/**
- * Conflict resolution for one output file: returns the path to write, or
- * null to skip (policy "skip" and the file exists). "rename" picks the first
- * free `<stem>-<n><ext>` variant.
- */
-function resolveConflict(
-  absFile: string,
-  policy: "skip" | "overwrite" | "rename",
-): string | null {
-  if (policy === "overwrite") return absFile;
-  if (!existsSync(absFile)) return absFile;
-  if (policy === "skip") return null;
-  const ext = path.extname(absFile);
-  const stem = absFile.slice(0, -ext.length);
-  let n = 2;
-  while (existsSync(`${stem}-${n}${ext}`)) n++;
-  return `${stem}-${n}${ext}`;
-}
-
-/**
- * Finds `_images/<pageBase>_<n>.<ext>` already on disk (a previous export's
- * download of the n-th image slot), or null when the directory/file is
- * missing. Used as a fallback when the Graph download of that slot fails.
- */
-async function existingImageForSlot(
-  pageDir: string,
-  pageBase: string,
-  n: number,
-): Promise<string | null> {
-  try {
-    const names = await fs.readdir(path.join(pageDir, "_images"));
-    const re = new RegExp(`^${escapeRegExp(pageBase)}_${n}\\.[^.]+$`);
-    return names.find((name) => re.test(name)) ?? null;
-  } catch {
-    return null; // no _images dir yet
-  }
-}
-
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function baseNameFromUrl(url: string): string {
-  try {
-    const base = path.basename(new URL(url).pathname);
-    // Graph resource URLs end in /content or /$value — not file names.
-    return base && base !== "content" && base !== "$value" ? base : "";
-  } catch {
-    return "";
-  }
 }
 
 interface PageNode {
@@ -607,83 +562,23 @@ export async function exportNotebook(
       await fs.writeFile(path.join(sourceDir, `${pageBase}.html`), html, "utf8");
     }
 
-    // Images first, so the converter can rewrite them to local paths.
-    // src → markdown path for this page.
-    const imagePaths = new Map<string, string>();
-    const srcs = extractImageSrcs(html);
-    for (let i = 0; i < srcs.length; i++) {
-      const src = srcs[i];
-      try {
-        const { data, contentType } = await api.fetchResource(src);
-        const ext = detectExtension(data, contentType, src);
-        const planned = path.join(pageDir, "_images", `${pageBase}_${i + 1}${ext}`);
-        let fileName = uniqueName(pageState.usedImages, path.basename(planned));
-        const target = resolveConflict(path.join(pageDir, "_images", fileName), onConflict);
-        if (target !== null) {
-          if (path.basename(target) !== fileName) {
-            fileName = path.basename(target);
-            pageState.usedImages.add(fileName);
-          }
-          pageState.imagesDir ??= await ensureSubdir("_images");
-          await fs.writeFile(target, data);
-        }
-        // "skip" + existing file: reference it without rewriting.
-        imagePaths.set(src, encodeMdPath(`_images/${fileName}`));
-        images++;
-      } catch (err) {
-        log(`warning: could not download image ${src}: ${(err as Error).message}`);
-        // Fall back to the file a previous export already saved for this
-        // slot (_images/<page>_<i+1>.<ext>) — a local image that renders
-        // beats the authenticated Graph URL, which is dead in a viewer.
-        const existing = await existingImageForSlot(pageDir, pageBase, i + 1);
-        if (existing) {
-          pageState.usedImages.add(existing);
-          imagePaths.set(src, encodeMdPath(`_images/${existing}`));
-          log(`warning: using existing _images/${existing} for that image instead`);
-        }
-      }
-    }
-
-    // Attachments (<object data-attachment>/resource links): keep the
-    // original file name from the HTML when it has an extension (OneNote's
-    // name is authoritative — Graph often serves these as octet-stream);
-    // otherwise append the sniffed extension. On a clash, insert the
-    // abbreviated page name before the extension.
-    for (const { href, text } of extractAttachmentLinks(html)) {
-      if (pageState.attachmentPaths.has(href)) continue;
-      try {
-        const { data, contentType } = await api.fetchResource(href);
-        const urlName = baseNameFromUrl(href);
-        const urlExt = extFromUrl(href);
-        const textExt = path.extname(text);
-        let candidate: string;
-        if (text && textExt) candidate = sanitizeFilename(text);
-        else if (urlName && urlExt) candidate = sanitizeFilename(urlName);
-        else {
-          const stem = sanitizeFilename(urlName || text) || "attachment";
-          candidate = `${stem}${detectExtension(data, contentType, href)}`;
-        }
-        if (pageState.usedAttachments.has(candidate)) {
-          const ext = path.extname(candidate);
-          candidate = `${candidate.slice(0, -ext.length)}_${abbreviateName(pageBase)}${ext}`;
-        }
-        let fileName = uniqueName(pageState.usedAttachments, candidate);
-        const target = resolveConflict(path.join(pageDir, "_attachments", fileName), onConflict);
-        if (target !== null) {
-          if (path.basename(target) !== fileName) {
-            fileName = path.basename(target);
-            pageState.usedAttachments.add(fileName);
-          }
-          pageState.attachmentsDir ??= await ensureSubdir("_attachments");
-          await fs.writeFile(target, data);
-        }
-        // "skip" + existing file: reference it without rewriting.
-        pageState.attachmentPaths.set(href, encodeMdPath(`_attachments/${fileName}`));
-        attachments++;
-      } catch (err) {
-        log(`warning: could not download attachment ${href}: ${(err as Error).message}`);
-      }
-    }
+    // Images + attachments first, so the converter can rewrite them to
+    // local paths (shared per-directory naming state). With
+    // downloadResources: false they keep their original URLs.
+    const downloadResources = opts.downloadResources ?? true;
+    const downloaded = downloadResources
+      ? await downloadPageResources(html, {
+          pageDir,
+          pageBase,
+          fetchResource: (url) => api.fetchResource(url),
+          onConflict,
+          log,
+          state: pageState,
+        })
+      : { imagePaths: new Map<string, string>(), attachmentPaths: pageState.attachmentPaths, images: 0, attachments: 0 };
+    const imagePaths = downloaded.imagePaths;
+    images += downloaded.images;
+    attachments += downloaded.attachments;
 
     let body = htmlToMd(html, {
       imageResolver: (src, alt) => {
@@ -696,6 +591,10 @@ export async function exportNotebook(
       // Downloaded attachments are hoisted to a trailing "## Attachments"
       // section; the inline spot keeps a cross-link.
       attachmentResolver: (href) => pageState.attachmentPaths.get(href) ?? null,
+      // Raw web-paste regions keep their HTML — but downloaded resources
+      // inside them are rewritten to the local files too (otherwise the
+      // paste would still reference dead authenticated Graph URLs).
+      resourceUrlResolver: (url) => imagePaths.get(url) ?? pageState.attachmentPaths.get(url) ?? null,
       highlightStyle: opts.highlightStyle,
     }).trim();
     // Async post-pass: tag bare code fences with the detected language.
@@ -785,12 +684,13 @@ export async function exportNotebook(
         errors++;
         log(`warning: could not read page "${node.page.title}": ${(err as Error).message}`);
       }
-      const srcs = extractImageSrcs(html);
+      const downloadResources = opts.downloadResources ?? true;
+      const srcs = downloadResources ? extractImageSrcs(html) : [];
       for (let i = 0; i < srcs.length; i++) {
         const name = uniqueName(st.usedImages, `${out.pageBase}_${i + 1}${extFromUrl(srcs[i]) || ".img"}`);
         manifest.push({ file: `${pageDirRel}/_images/${name}`, kind: "image" });
       }
-      for (const { href, text } of extractAttachmentLinks(html)) {
+      for (const { href, text } of downloadResources ? extractAttachmentLinks(html) : []) {
         if (st.attachmentPaths.has(href)) continue;
         const urlName = baseNameFromUrl(href);
         const urlExt = extFromUrl(href);

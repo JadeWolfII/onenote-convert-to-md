@@ -23,6 +23,7 @@ interface ExtSettings {
   codeLanguageConfidence: number;
   codeLanguageExclude: string[];
   sqlDialects: boolean;
+  downloadResources: boolean;
 }
 
 function settings(): ExtSettings {
@@ -38,6 +39,7 @@ function settings(): ExtSettings {
     codeLanguageConfidence: c.get<number>("codeLanguageConfidence") ?? 0.2,
     codeLanguageExclude: c.get<string[]>("codeLanguageExclude") ?? ["markdown"],
     sqlDialects: c.get<boolean>("sqlDialects") ?? false,
+    downloadResources: c.get<boolean>("downloadResources") ?? true,
   };
 }
 
@@ -178,6 +180,7 @@ async function runExport(
             codeLanguageConfidence: s.codeLanguageConfidence,
             codeLanguageExclude: s.codeLanguageExclude,
             sqlDialects: s.sqlDialects,
+            downloadResources: s.downloadResources,
             dryRun,
             log: (m) => output.appendLine(m),
             onPageProgress: ({ page, total: pageTotal, title }) =>

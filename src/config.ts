@@ -16,7 +16,7 @@
 //                  "highlightStyle": "mark", "codeLanguageDetection": "marked",
 //                  "codeLanguageConfidence": 0.2, "codeLanguageExclude": ["markdown"] },
 //     "debug":   { "saveSourceHtmlFiles": false },
-//     "convert": { "outToSourceParent": false }
+//     "convert": { "outToSourceParent": false, "downloadResources": true }
 //   }
 //
 // The legacy flat form (keys at the top level) still works; the renamed
@@ -96,10 +96,17 @@ export interface ConfigFile {
    * `outDir` (default: false). An explicit `--out` still wins.
    */
   outToSourceParent?: boolean;
+  /**
+   * "convert" command only: download img/attachment resources with an
+   * http(s) src/href into `_images/` / `_attachments/` next to the output
+   * .md and rewrite the links (default: true). Graph resource URLs need a
+   * client id to sign in; plain internet URLs download without one.
+   */
+  downloadResources?: boolean;
 }
 
 const STRING_KEYS = ["notebook", "outDir", "clientId"] as const;
-const BOOLEAN_KEYS = ["frontmatter", "dryRun", "all", "noteNameAsTitle", "importYamlProperties", "outToSourceParent", "sqlDialects"] as const;
+const BOOLEAN_KEYS = ["frontmatter", "dryRun", "all", "noteNameAsTitle", "importYamlProperties", "outToSourceParent", "sqlDialects", "downloadResources"] as const;
 const ENUMS: Record<string, readonly string[]> = {
   linkStyle: ["relative", "wikilinks"],
   highlightStyle: ["mark", "color"],
@@ -136,7 +143,10 @@ const GROUPS: Record<string, { fileKey: string; key: keyof ConfigFile }[]> = {
     { fileKey: "sqlDialects", key: "sqlDialects" },
   ],
   debug: [{ fileKey: "saveSourceHtmlFiles", key: "debugSource" }],
-  convert: [{ fileKey: "outToSourceParent", key: "outToSourceParent" }],
+  convert: [
+    { fileKey: "outToSourceParent", key: "outToSourceParent" },
+    { fileKey: "downloadResources", key: "downloadResources" },
+  ],
 };
 
 /** File keys that used to be flat but were renamed into a group. */

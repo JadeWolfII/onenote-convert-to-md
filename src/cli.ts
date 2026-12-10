@@ -8,7 +8,8 @@
 //
 // The Entra app registration client id comes from --client-id or the
 // ONENOTE_CLIENT_ID environment variable (see docs/setup_entra_app.md).
-// The "convert" command works fully offline and needs no client id.
+// The "convert" command needs no client id unless the stored HTML references
+// Graph resource URLs (those downloads sign in when a client id is set).
 
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -47,11 +48,18 @@ Options (both "--flag value" and "--flag=value" forms work):
   --code-language-exclude    comma-separated languages never tagged (default: markdown)
   --sql-dialects / --no-sql-dialects   refine sql fences to plsql/tsql/… (default: off — plain sql)
   --debug-source   also save each page's raw OneNote HTML to <pageDir>/_source/<page>.html
+  --download-resources / --no-download-resources   download img/attachment
+                   resources with an http(s) src/href into _images/ and
+                   _attachments/ and rewrite the links (default: on; export:
+                   Graph URLs via the signed-in client; convert: Graph URLs
+                   need a client id, internet URLs download directly;
+                   onenote: and other non-http refs are kept as-is)
   -h, --help       Show this help
 
-The "convert" command converts ONE stored source file locally (no Graph call,
-no sign-in; images/attachments keep their original src/href) and reuses the
---frontmatter, --highlight-style and --code-language-* options.
+The "convert" command converts ONE stored source file; internal onenote:
+links stay as-is and it reuses the --frontmatter, --highlight-style,
+--code-language-* and --on-conflict options. Resource downloads are on by
+default (--no-download-resources to keep original src/href).
 
 Settings file (JSON) — see onenote-convert-md.example.json; CLI flags override
 it, built-in defaults apply last. Keys are grouped by category (the old flat
@@ -66,7 +74,9 @@ form still works; "debugSource" warns to use debug.saveSourceHtmlFiles):
              sqlDialects (boolean — sub-dialect tags for sql; default off)
   "debug":   saveSourceHtmlFiles (true/false or 1/0 — also saves raw page HTML)
   "convert": outToSourceParent (boolean — write the .md into the parent folder
-             of the source file's folder)
+             of the source file's folder), downloadResources (boolean —
+             download img/attachment http(s) resources into _images/_attachments,
+             default true)
 
 Setup: see docs/setup_entra_app.md for how to create the app registration.`;
 
@@ -159,8 +169,35 @@ async function main(): Promise<void> {
     const srcFile = args.source;
     const base = path.basename(srcFile, path.extname(srcFile));
     const html = await fs.readFile(srcFile, "utf8");
+    // --out is a .md file or a directory; then the outToSourceParent toggle,
+    // then outDir from the settings file; default: next to the source file.
+    const outFile = resolveConvertOutFile(srcFile, args.out ?? (config.outToSourceParent ? undefined : config.outDir), config.outToSourceParent ?? false);
+    const downloadResources = args.downloadResources ?? config.downloadResources ?? true;
+    // Resource fetcher for convert: plain internet URLs are fetched directly;
+    // Graph resource URLs go through the authenticated client and need a
+    // client id — without one the download fails with a warning and the
+    // original src/href is kept. Non-http(s) references never reach it.
+    const fetchResource = async (url: string): Promise<{ data: Buffer; contentType: string | null }> => {
+      if (/^https?:\/\//i.test(url)) {
+        if (/graph\.microsoft\.com/i.test(url)) {
+          if (!clientId) {
+            throw new Error("Graph resource URL — pass --client-id or set ONENOTE_CLIENT_ID to download it");
+          }
+          return client.fetchResource(url);
+        }
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`download failed: ${res.status} ${res.statusText}`);
+        return { data: Buffer.from(await res.arrayBuffer()), contentType: res.headers.get("content-type") };
+      }
+      throw new Error(`cannot download non-http(s) reference: ${url}`);
+    };
     const md = await convertSourceHtml(html, {
       title: base,
+      pageDir: path.dirname(outFile),
+      pageBase: path.basename(outFile, path.extname(outFile)),
+      fetchResource,
+      downloadResources,
+      onConflict: onConflict ?? "skip",
       frontmatter,
       highlightStyle,
       codeLanguageDetection,
@@ -169,9 +206,6 @@ async function main(): Promise<void> {
       sqlDialects,
       log: (m) => console.log(m),
     });
-    // --out is a .md file or a directory; then the outToSourceParent toggle,
-    // then outDir from the settings file; default: next to the source file.
-    const outFile = resolveConvertOutFile(srcFile, args.out ?? (config.outToSourceParent ? undefined : config.outDir), config.outToSourceParent ?? false);
     await fs.mkdir(path.dirname(outFile), { recursive: true });
     await fs.writeFile(outFile, md + "\n", "utf8");
     console.log(`Done: converted ${srcFile} → ${outFile}`);
@@ -188,6 +222,7 @@ async function main(): Promise<void> {
     importYamlProperties: config.importYamlProperties,
     onConflict,
     dryRun,
+    downloadResources: args.downloadResources ?? config.downloadResources ?? true,
     codeLanguageDetection,
     codeLanguageConfidence,
     codeLanguageExclude,
