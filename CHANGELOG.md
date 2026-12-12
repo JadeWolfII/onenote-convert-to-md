@@ -9,6 +9,37 @@ CLI in the repo root rides along and is tagged with the same versions.
 
 ### Added
 
+- **New `local` command converts saved `.mht`/`.mhtml` web archives offline** —
+  `onenote-convert-to-md local <file.mht|dir> [--out <dir>]` needs no client id
+  or sign-in. A `.mht` (OneNote "Save As → Web archive") holds the whole
+  notebook/section as one HTML document; the importer parses the multipart
+  MIME container (quoted-printable/base64), splits pages on the `Calibri
+  Light` 20 pt title paragraphs, converts each page with the same pipeline as
+  `convert`/`export` (frontmatter, H1 title, code-language detection,
+  highlight style, `--on-conflict`), and saves the embedded image parts into
+  `_images/<page>_<n>.<ext>` with the links rewritten (extension sniffed
+  from the bytes; non-embedded internet image URLs are fetched directly).
+  Output: `<out>/<fileBase>/<page>.md`. A directory argument is searched
+  recursively. `.one`/`.onetoc2` are rejected with a clear error (they are
+  MS-ONESTORE revision stores — not supported yet). New `src/local/mht.ts`;
+  validated on a real 181-page / 135-image notebook export. Docs:
+  `docs/local_files.md`.
+- **VS Code extension: "OneNote: Import local file…" command on its own
+  "Local files" view** — the sidebar container now has two views so the two
+  action groups are visibly separated at first glance: **Notebooks**
+  ($(notebook), Graph actions: sign in / refresh / export / dry run / filter
+  pages) and **Local files** ($(files), offline actions: the ⇩ **Import local
+  file(s)…** and 🗀 **Import local folder…** title-bar buttons + a welcome
+  message with the same command links; separate file/folder pickers because a
+  mixed dialog hides files on GTK/Linux).
+  The commands convert locally saved
+  `.mht`/`.mhtml` OneNote web archives to Markdown **without any sign-in**:
+  pick the file(s) or a folder, then the output folder; each file becomes
+  `<out>/<fileBase>/<page>.md` + `_images/` via the same `local` core
+  (`src/local/mht.ts`) as the CLI, with progress + cancellation, the usual
+  format settings (`frontmatter`, `highlightStyle`, `codeLanguage*`,
+  `sqlDialects`, `downloadResources`) and the conflict policy. Rebuilt
+  `onenote-convert-to-md-0.1.5.vsix` (22 files, 813.1 KB) carries the command.
 - **`convert` command downloads resources into `_images/` / `_attachments/`** —
   img `src` and attachment hrefs that are http(s) URLs are downloaded next to
   the output .md (extension sniffed from the bytes) and the Markdown links
@@ -31,6 +62,48 @@ CLI in the repo root rides along and is tagged with the same versions.
 
 ### Fixed
 
+- **`.mht` local imports no longer wrap every page in a Markdown table** —
+  OneNote web-archive exports place each page body inside an invisible
+  layout table (`border=0` with 1 pt spacer gutter cells and one big
+  `rowspan` content cell). `html-to-md.ts` now detects those layout tables
+  (borderless + 1 pt spacer cells) and unwraps them to normal flow; real data
+  tables — including borderless ones without 1 pt spacers and tables nested
+  inside a layout cell — still render as pipe tables. Verified on the real
+  `knowledge base.mht` (37 layout tables unwrapped, content tables kept).
+- **`.mht` local imports move the page date into the YAML frontmatter** —
+  web-archive pages carry the creation date as gray 10 pt paragraphs after
+  the title ("čtvrtek 27. května 2021" + "7:13"); the importer parses them
+  (Czech/English/numeric/ISO) into `created: "2021-05-27T07:13"` in the
+  frontmatter and removes them from the body. `convert` on Graph `_source`
+  dumps now also picks up `<meta name="created">`.
+- **`.mht` local imports handle `<<file>>` attachment placeholders** —
+  OneNote web archives mark file attachments as literal `<<name.ext>>` text
+  (no `<object data-attachment>`). The importer rewrites them to attachment
+  objects, so they land in `_attachments/<name>` and a trailing
+  `## Attachments` section exactly like the Graph export. When the .mht does
+  not embed the binary (common for whole-notebook saves), the
+  `_attachments/<name>` reference is still emitted, annotated with
+  "— not imported: missing in the .mht export", plus a warning in the log.
+- **`.mht` local imports no longer emit broken linked images** — a web-paste
+  image linked to its original remote URL
+  (`<a href="…remote…"><img src="embedded part"></a>`) was rendered as
+  `[![alt](_images/…)](http://…remote…)`, which many Markdown previewers
+  cannot display. When the image resolves to a local file, the link wrapper
+  is dropped and the bare `![alt](_images/…)` is emitted.
+- **`.mht` local imports render OneNote lists correctly (2nd fix)** —
+  web-archive exports also nest a sublist as a **direct `<ul>` child of the
+  parent `<ul>`** (Graph nests it inside the `<li>`); `renderList` now indents
+  such a child list one level so it renders as a child of the preceding item.
+  Verified on the real `knowledge base.mht` (`2021 GSPP Training.md`,
+  3 levels deep).
+- **`.mht` local imports render OneNote lists correctly** — web-archive
+  exports express list items as paragraphs with a negative `text-indent`
+  (hanging indent) plus a To-Do checkbox `<img>`, not as `<li data-tag>` like
+  the Graph HTML. `html-to-md.ts` now renders those as real Markdown list
+  items (`- [ ]`/`- [x]` task markers when leading with a To-Do image) at
+  the level given by `margin-left`, and a `<ul>` right after such an item
+  nests one level deeper. Verified on the real `knowledge base.mht`
+  (`Conversion TODOs.md` now nests correctly).
 - **Web-paste raw HTML: divs no longer carry OneNote position/size styles** —
   `position`, `left`/`top`/`right`/`bottom`, `width`/`height` (incl.
   min-/max-) are stripped from `<div style="…">` inside `onenote-web-paste`

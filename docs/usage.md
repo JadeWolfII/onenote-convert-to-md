@@ -52,6 +52,7 @@ environment variable; a settings-file `clientId` also works (see below).
 | `list` | print all notebooks (`name<TAB>id`) |
 | `export` (default) | export a notebook |
 | `convert` | convert ONE stored source file (see below) |
+| `local <file.mht\|dir>` | convert locally saved OneNote web archives offline — no sign-in (see [docs/local_files.md](local_files.md)) |
 | `--notebook, -n <name\|id>` | notebook to export (required unless `--all` / `all`) |
 | `--source <file.html>` | stored OneNote page HTML to convert (`convert`; e.g. a `_source/<page>.html` saved with `--debug-source`) |
 | `--out, -o <dir>` | output directory (default `./onenote-export`); for `convert`: a `.md` file or a directory, default `<sourceDir>/<sourceBase>.md` |
@@ -111,6 +112,20 @@ downloaded through an authenticated client when a client id is set).
   (or `"convert": { "downloadResources": false }`).
 - `--frontmatter`, `--highlight-style`, `--on-conflict` and the
   `--code-language-*` flags work exactly as in `export`.
+
+## Converting local OneNote files (offline, `.mht`)
+
+```bash
+npm start -- local "knowledge base.mht" --out ./md-export
+npm start -- local ./onenote-backup/ --out ./md-export   # whole folder, recursive
+```
+
+`local` converts OneNote **web-archive files (`.mht`/`.mhtml`)** saved on disk
+into `<out>/<fileBase>/<page>.md` + `_images/` — fully offline, no client id.
+A directory argument is searched recursively for `.mht`/`.mhtml` files.
+`.one` section/backup files are not supported yet (they are MS-ONESTORE
+revision-store binaries, not OLE). Full details:
+[docs/local_files.md](local_files.md).
 
 ## The settings file (config)
 

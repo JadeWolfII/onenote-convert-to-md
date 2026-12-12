@@ -521,13 +521,79 @@ function calloutMd(inner: string): string {
   return `> [!NOTE]\n${normalized.split("\n").map((l) => (l ? `> ${l}` : ">")).join("\n")}`;
 }
 
+/**
+ * OneNote web-archive (.mht) exports express list items as paragraphs with a
+ * negative text-indent (hanging indent) instead of <li> — the bullet is an
+ * <img alt="To Do"> checkbox. Returns the item's nesting level (from
+ * margin-left) when the block is such a hanging-indent paragraph, else null.
+ */
+function hangingIndentLevel(el: Element): number | null {
+  if (el.name !== "p" && el.name !== "div") return null;
+  const ti = (cssDecls(el.attrs["style"] ?? "").get("text-indent") ?? "").trim();
+  if (!/^-/.test(ti)) return null;
+  return indentLevel(el);
+}
+
+/** True when the block's first content is a To-Do checkbox image. */
+function leadingToDoImg(children: Node[]): { completed: boolean } | null {
+  const first = children.find((c) => c.type === "element" || /\S/.test((c as Text).text.replace(/[\s\u00a0]/g, "")));
+  if (first && first.type === "element" && first.name === "img" && /^to do/i.test(first.attrs["alt"] ?? "")) {
+    return { completed: /completed/i.test(first.attrs["alt"] ?? "") };
+  }
+  return null;
+}
+
+/**
+ * Renders a hanging-indent paragraph as a Markdown list item at its nesting
+ * level (2 spaces per level, so items nest correctly); a leading To-Do
+ * checkbox image becomes the `- [ ]` / `- [x]` task marker.
+ */
+function renderHangingItem(el: Element, opts: MdOptions): string {
+  const level = indentLevel(el);
+  const kids = [...el.children];
+  let marker = "- ";
+  // drop leading whitespace-only text nodes
+  while (kids.length && kids[0].type === "text" && !/\S/.test((kids[0] as Text).text.replace(/[\s\u00a0]/g, ""))) kids.shift();
+  const toDo = leadingToDoImg(kids);
+  if (toDo) {
+    marker = toDo.completed ? "- [x] " : "- [ ] ";
+    kids.shift(); // the checkbox img
+    if (kids[0]?.type === "text") {
+      kids[0] = { type: "text", text: (kids[0] as Text).text.replace(/^[\s\u00a0]*(?:&nbsp;)?/, "") };
+    }
+  }
+  const inner = renderContainerChildren({ ...el, children: kids }, opts).trim();
+  if (!inner) return "";
+  const pad = "  ".repeat(level);
+  const cont = `${pad}  `;
+  return `\n\n${pad}${marker}${inner.split("\n").join(`\n${cont}`)}\n\n`;
+}
+
+/**
+ * Tracks a preceding hanging-indent item while rendering sibling flow: a list
+ * right after such an item is that item's sublist — nest it one level deeper.
+ */
+function trackHangingSibling(child: Node, r: string, state: { last: number }): string {
+  if (child.type !== "element") return r;
+  if ((child.name === "ul" || child.name === "ol") && state.last >= 0) {
+    const pad = "  ".repeat(state.last + 1);
+    state.last = -1;
+    return r.split("\n").map((l) => (l.trim() ? pad + l : l)).join("\n");
+  }
+  if (child.name === "p" || child.name === "div") state.last = hangingIndentLevel(child) ?? -1;
+  else if (BLOCK.has(child.name) || child.name === "table") state.last = -1;
+  return r;
+}
+
 function renderChildren(children: Node[], opts: MdOptions): string {
   let out = "";
+  const hanging = { last: -1 };
   for (const child of children) {
     let r = render(child, opts);
     // Text right after a block-level sibling: its leading whitespace is
     // inter-tag noise, not indentation — drop it.
     if (child.type === "text" && /\n\n$/.test(out)) r = r.replace(/^[ \t]+/, "");
+    r = trackHangingSibling(child, r, hanging);
     out += r;
   }
   return out;
@@ -596,16 +662,33 @@ function renderList(el: Element, opts: MdOptions): string {
   const start = Number.isNaN(startAttr) ? 1 : startAttr;
   const lines: string[] = [];
   let idx = 0;
+  const hanging = { last: -1 };
   for (const child of el.children) {
     if (child.type !== "element") continue;
     if (child.name === "li") {
       lines.push(renderListItem(child, ordered ? `${start + idx}. ` : "- ", opts));
+      hanging.last = -1;
       idx++;
     } else if (!SKIP.has(child.name)) {
       // OneNote can nest non-<li> elements directly inside a list (e.g. a
       // pasted <img> as a child of <ul>) — render them in place so they are
-      // not lost (case_9: image downloaded but never referenced).
-      const r = render(child, opts).trim();
+      // not lost (case_9).
+      let r = render(child, opts).replace(/^\n+|\n+$/g, "");
+      if (child.name === "ul" || child.name === "ol") {
+        if (hanging.last >= 0) {
+          // sublist of the preceding hanging-indent item — nest under it
+          const pad = "  ".repeat(hanging.last + 1);
+          r = r.split("\n").map((l) => (l.trim() ? pad + l : l)).join("\n");
+          hanging.last = -1;
+        } else if (lines.length > 0) {
+          // .mht exports nest a sublist as a DIRECT child of the parent <ul>
+          // (Graph puts it inside the <li>) — indent one level so it renders
+          // as a child of the preceding item
+          r = r.split("\n").map((l) => (l.trim() ? "  " + l : l)).join("\n");
+        }
+      } else {
+        r = trackHangingSibling(child, r, hanging);
+      }
       if (r) lines.push(r);
     }
   }
@@ -623,10 +706,24 @@ function renderListItem(li: Element, marker: string, opts: MdOptions): string {
     "";
   const toDo = /^to-do(:completed)?$/i.exec(tag);
   if (toDo) marker += /completed/i.test(toDo[1] ?? "") ? "[x] " : "[ ] ";
+  // .mht exports put the To-Do checkbox as a leading <img alt="To Do"> in
+  // the <li> instead of data-tag — same task marker, image dropped.
+  let liKids = li.children;
+  if (!toDo) {
+    const imgToDo = leadingToDoImg(liKids);
+    if (imgToDo) {
+      marker += imgToDo.completed ? "[x] " : "[ ] ";
+      liKids = [...liKids];
+      liKids.shift();
+      if (liKids[0]?.type === "text") {
+        liKids[0] = { type: "text", text: (liKids[0] as Text).text.replace(/^[\s\u00a0]*(?:&nbsp;)?/, "") };
+      }
+    }
+  }
   // Normalize item content: drop blank/whitespace-only lines (OneNote
   // emits whitespace-only text nodes around nested lists) but keep the
   // leading indent of nested list markers, then re-indent uniformly below.
-  let content = renderChildren(li.children, opts)
+  let content = renderChildren(liKids, opts)
     .replace(/^\n+/, "")
     .split("\n")
     .filter((l) => l.trim() !== "")
@@ -639,6 +736,57 @@ function renderListItem(li: Element, marker: string, opts: MdOptions): string {
   // the child list. 2–4 spaces per level nests correctly everywhere.
   const pad = " ".repeat(Math.min(marker.length, 4));
   return `${marker}${content.split("\n").join(`\n${pad}`)}`;
+}
+
+/**
+ * True for OneNote layout tables: borderless AND containing at least one 1pt
+ * spacer gutter cell (`font-size:1pt`, `width:1px`). Data tables — even
+ * borderless web tables — do not have 1pt spacer cells, so they keep rendering
+ * as pipe tables.
+ */
+function isLayoutTable(el: Element): boolean {
+  const border = (el.attrs["border"] ?? "").trim();
+  const style = el.attrs["style"] ?? "";
+  const borderless =
+    border === "0" || /border(?:-width)?\s*:\s*(?:none|0(?:\.0+)?pt?)\b/i.test(style);
+  if (!borderless) return false;
+  let hasSpacer = false;
+  const walk = (n: Element): void => {
+    for (const c of n.children) {
+      if (c.type !== "element") continue;
+      if ((c.name === "td" || c.name === "th") && /font-size\s*:\s*1pt/i.test(c.attrs["style"] ?? "")) {
+        hasSpacer = true;
+      }
+      walk(c);
+    }
+  };
+  walk(el);
+  return hasSpacer;
+}
+
+/**
+ * Renders a layout table as normal flow: each non-spacer cell's content becomes
+ * its own block(s); spacer gutter cells (1pt, only &nbsp;) are dropped.
+ * Nested real tables inside a content cell still render as pipe tables.
+ */
+function renderLayoutTable(el: Element, opts: MdOptions): string {
+  const cells: Element[] = [];
+  const collect = (node: Element): void => {
+    for (const c of node.children) {
+      if (c.type !== "element") continue;
+      if (c.name === "td" || c.name === "th") cells.push(c);
+      else if (c.name !== "table") collect(c); // nested tables render on their own
+    }
+  };
+  collect(el);
+  const parts: string[] = [];
+  for (const cell of cells) {
+    const inner = renderChildren(cell.children, opts).trim();
+    // spacer gutter cell: 1pt font and no visible text — drop it
+    if (!inner.replace(/&nbsp;|\s/g, "")) continue;
+    parts.push(inner);
+  }
+  return parts.length ? `\n\n${parts.join("\n\n")}\n\n` : "";
 }
 
 function renderTable(el: Element, opts: MdOptions): string {
@@ -716,6 +864,22 @@ function render(node: Node, opts: MdOptions): string {
     }
     case "a": {
       const href = el.attrs["href"] ?? "";
+      // A link wrapping ONLY an image whose src resolves to a local file (e.g.
+      // a .mht-embedded image whose href is its original remote URL): emit
+      // just the image — [![alt](local)](dead-remote-url) renders broken in
+      // some Markdown previewers.
+      const imgChild = el.children.find(
+        (c): c is Element => c.type === "element" && c.name === "img",
+      );
+      const onlyImg =
+        imgChild &&
+        el.children.every(
+          (c) => c === imgChild || (c.type === "text" && !/\S/.test((c as Text).text.replace(/[\s\u00a0]/g, ""))),
+        );
+      if (imgChild && onlyImg) {
+        const resolved = opts.imageResolver?.(imgChild.attrs["src"] ?? "", imgChild.attrs["alt"] ?? "");
+        if (resolved) return render(imgChild, opts);
+      }
       const text = renderChildren(el.children, opts).trim() || href;
       if (!href) return text;
       const resolved = opts.linkResolver?.(href, text);
@@ -750,6 +914,11 @@ function render(node: Node, opts: MdOptions): string {
     case "ol":
       return renderList(el, opts);
     case "table":
+      // OneNote wraps page content in invisible layout tables (border=0,
+      // 1pt spacer gutter cells, one big rowspan cell with the content) —
+      // seen in .mht web-archive exports. Unwrap those to normal flow;
+      // real data tables (border=1 / border-color set) render as pipe tables.
+      if (isLayoutTable(el)) return renderLayoutTable(el, opts);
       return renderTable(el, opts);
   }
   if (HEADINGS.has(el.name)) {
@@ -774,6 +943,9 @@ function render(node: Node, opts: MdOptions): string {
     return `\n\n---\n\n${inner}\n\n`;
   }
   if (BLOCK.has(el.name)) {
+    // .mht web-archive exports mark list items with a hanging indent — render
+    // them as real list items (task items when they lead with a To-Do image)
+    if (hangingIndentLevel(el) !== null) return renderHangingItem(el, opts);
     if (el.name !== "pre" && isMonoBlock(el)) return monoBlockMd(el);
     const pasteUrl = webPasteUrl(el);
     if (pasteUrl !== null) return webPasteMd(el, pasteUrl, opts.resourceUrlResolver);
@@ -849,6 +1021,7 @@ function blockInner(el: Element, opts: MdOptions): string {
 function renderChildrenMergingMonoRuns(children: Node[], opts: MdOptions): string {
   let out = "";
   let i = 0;
+  const hanging = { last: -1 };
   while (i < children.length) {
     const c = children[i];
     if (c.type === "element" && (BLOCK.has(c.name) || c.name === "pre") && isMonoBlock(c)) {
@@ -876,6 +1049,7 @@ function renderChildrenMergingMonoRuns(children: Node[], opts: MdOptions): strin
     // Text right after a block-level sibling: its leading whitespace is
     // inter-tag noise, not indentation — drop it.
     if (c.type === "text" && /\n\n$/.test(out)) r = r.replace(/^[ \t]+/, "");
+    r = trackHangingSibling(c, r, hanging);
     out += r;
     i++;
   }
@@ -901,6 +1075,14 @@ function renderContainerChildren(el: Element, opts: MdOptions): string {
       continue;
     }
     if (c.type === "element" && c.name === "p") {
+      if (hangingIndentLevel(c) !== null) {
+        // a hanging-indent paragraph after a list is a new list item, not a
+        // continuation — render it with its own marker and level (trim only
+        // the surrounding newlines so the level's leading spaces survive)
+        const item = renderHangingItem(c, opts).replace(/^\n+|\n+$/g, "");
+        if (item) lines.push(...item.split("\n"));
+        continue;
+      }
       const inner = blockInner(c, opts);
       if (inner) lines.push(...inner.split("\n").map((l) => (l ? "  " + l : l)));
       continue;
@@ -1099,7 +1281,7 @@ const RESOURCE_URL = /\/resources\/[^/?#]+\/(?:\$value|content)(?:[/?#]|$)/i;
  */
 export function extractAttachmentLinks(
   html: string,
-  opts?: { webObjects?: boolean },
+  opts?: { webObjects?: boolean; mhtAttachments?: boolean },
 ): AttachmentLink[] {
   const root = parseHtml(html);
   const out: AttachmentLink[] = [];
@@ -1116,7 +1298,9 @@ export function extractAttachmentLinks(
       } else if (child.name === "object") {
         const href = child.attrs["data"] ?? "";
         const isAttachment =
-          RESOURCE_URL.test(href) || (opts?.webObjects === true && /^https?:\/\//i.test(href));
+          RESOURCE_URL.test(href) ||
+          (opts?.webObjects === true && /^https?:\/\//i.test(href)) ||
+          (opts?.mhtAttachments === true && href.startsWith("mhtatt:"));
         if (href && isAttachment && !seen.has(href)) {
           seen.add(href);
           out.push({ href, text: child.attrs["data-attachment"] ?? "" });

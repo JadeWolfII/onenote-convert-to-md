@@ -10,10 +10,12 @@ import os from "node:os";
 import path from "node:path";
 
 export interface Args {
-  command: "list" | "export" | "convert";
+  command: "list" | "export" | "convert" | "local";
   notebook?: string;
   /** Local convert: stored OneNote page HTML file to convert (from `--source`). */
   source?: string;
+  /** Local import: .mht/.mhtml file or directory (positional arg of `local`). */
+  path?: string;
   out?: string;
   clientId?: string;
   all?: boolean;
@@ -46,12 +48,16 @@ export function expandHome(p: string): string {
 }
 
 export function parseArgs(argv: string[]): Args {
-  let command: "list" | "export" | "convert" = "export";
+  let command: "list" | "export" | "convert" | "local" = "export";
   const rest = [...argv];
-  if (rest[0] === "list" || rest[0] === "export" || rest[0] === "convert") {
-    command = rest.shift() as "list" | "export" | "convert";
+  if (rest[0] === "list" || rest[0] === "export" || rest[0] === "convert" || rest[0] === "local") {
+    command = rest.shift() as "list" | "export" | "convert" | "local";
   }
   const args: Args = { command };
+  // `local <path>` takes a positional file/directory argument
+  if (command === "local" && rest[0] !== undefined && !rest[0].startsWith("-")) {
+    args.path = expandHome(rest.shift()!);
+  }
   for (let i = 0; i < rest.length; i++) {
     let arg = rest[i];
     let inlineValue: string | undefined;

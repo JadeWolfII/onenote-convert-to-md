@@ -98,6 +98,10 @@ Instead of long flag lists, options can live in a JSON settings file — copy
 Full reference: [`docs/usage.md`](docs/usage.md) (usage guide),
 [`docs/settings.md`](docs/settings.md) (per-option details).
 
+Offline, without any sign-in, locally saved OneNote web archives (`.mht` /
+`.mhtml`) convert with the `local` command — see
+[`docs/local_files.md`](docs/local_files.md).
+
 ## VS Code extension
 
 `vscode-extension/` wraps the same core: sidebar tree of

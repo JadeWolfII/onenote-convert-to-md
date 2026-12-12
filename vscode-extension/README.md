@@ -1,10 +1,13 @@
 # OneNote to Markdown — VS Code extension
 
-Export OneNote notebooks to a Markdown file tree directly from VS Code:
-a sidebar tree of notebooks → section groups → sections with checkboxes,
-device-code sign-in, and export commands with progress, dry-run, conflict
-policy and export history. The Markdown layout is identical to the companion
-CLI (`onenote-convert-to-md`).
+Export OneNote notebooks to a Markdown file tree directly from VS Code. There are two ways to import notebooks:
+
+ - Import from local mht files/directories
+ - Import from OneDrive
+
+The extension contains: sidebar views, commands, and settings. It handles sign-in, connection, conflict policy and export to a local directory.
+
+The Markdown layout is identical to the companion CLI (`onenote-convert-to-md`).
 
 **Note**: *The converter is still work in progress. Unfortunately onenote format is not really standardized, so this is a best-effort converter. Please keep in mind that your mileage may vary and that you may need to do some manual cleanup.*
 
@@ -12,30 +15,39 @@ CLI (`onenote-convert-to-md`).
 
 - **Sidebar view "OneNote → Notebooks"**: notebooks, section groups,
   sections (checkboxes, persisted) and pages. Title-bar buttons:
-  **Export** (⇪), **Dry run** (👁), **Filter pages** (🔍), **Sign in** (🔑),
-  **Refresh** (⟳). Right-click a notebook/section for **Export this…** /
-  **Dry run this…**.
-- **Export**: pages → `<out>/<notebook>/<section>/<page>.md` (section
-  groups nest as folders; a page with subpages becomes a folder with a
-  same-named `.md` inside), images in `_images/`, file attachments in
-  `_attachments/` (hoisted under `## Attachments`), YAML frontmatter per
-  page (`title`, `created`, `modified`, `tags`), internal OneNote page links
-  rewritten (relative `.md` links or `[[wikilinks]]`), highlights as
-  `==text==` or colored `<mark>`, callout boxes as `> [!NOTE]`.
-- **Dry run**: writes nothing — opens a read-only document listing every
-  page/image/attachment with its target path plus the diff vs. the previous
-  export.
+  - **Export** (⇪)
+  - **Dry run** (👁): runs the export without writing files.
+  - **Filter pages** (🔍): filter pages by name.
+  - **Sign in** (🔑): sign in to OneDrive.
+  - **Refresh** (⟳): refresh the notebooks list.
+  - Right-click a notebook/section for **Export this…** / **Dry run this…**.
+- **Sidebar view "OneNote → Local files"** ($(files) icon): the offline side,
+  visually separated from the Graph-connection actions above. Two title-bar
+  buttons, both opening a picker and converting saved OneNote web archives
+  (`.mht`/`.mhtml`) to Markdown **without any sign-in**:
+  - **Import local file(s)…** (⇩)
+  - **Import local folder…** (🗀, searched recursively)
+  - Each file becomes `<out>/<fileBase>/<page>.md` plus `_images/` (and
+    `_attachments/`); the empty view shows a welcome message with the same
+    commands. Attachments not embedded in the .mht are still listed under
+    `## Attachments` with a "not imported: missing in the .mht export" note.
+- **Export**: 
+  - pages for exported in following structure:
+    - `<out>/<notebook>/<section>/<page>.md` (section groups nest as folders; a page with subpages becomes a folder with a same-named `.md` inside)
+  - images in `_images/` 
+  - file attachments in `_attachments/` (hoisted under `## Attachments`), 
+  - YAML frontmatter per page (`title`, `created`, `modified`, `tags`) 
+  - internal OneNote page links rewritten (relative `.md` links or `[[wikilinks]]`)
+  - highlights as `==text==` or colored `<mark>`, callout boxes as `> [!NOTE]`
+- **Dry run**: writes nothing 
+  - opens a read-only document listing every page/image/attachment with its target path plus the diff vs. the previous export.
 - **Safe re-runs**: each export writes `.onenote-export.json` (sha1 per
-  output file) into the notebook folder; the next run reports
-  `N added, N changed, N unchanged, N removed` in the "OneNote Export"
-  output channel. Existing files are kept by default (`skip`); `overwrite`
-  rewrites (hand-added YAML properties survive), `rename` writes
-  `<name>-2.md` next to them.
-- **Reliability**: Graph calls retry on 429/5xx with backoff; a failed page
-  is skipped with a warning and counted, not aborting the export. Long runs
-  show progress and are cancellable.
+  output file) into the notebook folder
+  -  the next run reports `N added, N changed, N unchanged, N removed` in the "OneNote Export" output channel. Existing files are kept by default (`skip`); `overwrite` rewrites (hand-added YAML properties survive), `rename` writes `<name>-2.md` next to them.
+- **Reliability**: Graph calls retry on 429/5xx with backoff
+  - a failed page is skipped with a warning and counted, not aborting the export. Long runs show progress and are cancellable.
 
-## Prerequisites: Microsoft Entra app registration (≈5 min, free)
+## Prerequisites (if importing directly from OneDrive): Microsoft Entra app registration (≈5 min, free)
 
 1. Go to <https://entra.microsoft.com> → **Microsoft Entra ID** → **App
    registrations** → **New registration**; name it e.g. `onenote-convert-to-md`.
@@ -60,7 +72,7 @@ CLI (`onenote-convert-to-md`).
   falls back to the host Node via `/run/host` — if that fails, build from a
   host terminal with `npm run watch`).
 
-## First run
+## First run (if importing directly from OneDrive)
 
 1. Set **`onenoteConvert.clientId`** in Settings (or launch with
    `ONENOTE_CLIENT_ID=<id>` in the environment).
@@ -73,20 +85,6 @@ CLI (`onenote-convert-to-md`).
    Flatpak that button can fail silently, so open
    <https://microsoft.com/devicelogin> manually and enter the code. The
    status bar switches to "✓ OneNote".
-
-## Everyday use
-
-1. Expand a notebook and **check the sections** to export — or check the
-   **notebook** to export all of it. Use **Filter pages** (🔍) to narrow the
-   page list by title. Selections persist across restarts.
-2. **Dry run** (👁) first if you like: read-only manifest + diff, nothing
-   written.
-3. **Export** (⇪): pick the output folder (prefilled from
-   `onenoteConvert.defaultOutDir` when set). If `onenoteConvert.onConflict`
-   is empty you are asked what to do with existing files. Progress shows as
-   a notification; the full log — including the per-run history diff — is in
-   the **"OneNote Export"** output channel. At the end you can reveal the
-   output folder in the Explorer.
 
 ## Settings
 

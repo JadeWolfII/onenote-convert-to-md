@@ -10,18 +10,25 @@ OBSOLETE (archived into `used or old planned/`).
 
 ## Active
 
-- `local-onenote-files.md` — **DRAFT** (proposed 2026-12-03): convert locally
-  saved OneNote files (`.mht` web-archive exports, `.one` section/backup
-  files via OLE) to Markdown without Graph sign-in — new `local` CLI
-  subcommand, `.mht` importer reusing `html-to-md.ts`, `.one` importer with
-  a OneNote-XML → MD mapper, shared output writer, extension "Import local
-  file…" later. Next step: spike on real sample files (ask user for a
-  `.mht` and a `.one`), then approve.
+- `local-one-section-files.md` — **DRAFT** (proposed 2026-12-12): support
+  `.one` section/backup files in the `local` command — needs a hand-written
+  MS-ONESTORE revision-store reader + MS-ONE XML → MD mapper (spike findings:
+  `knowledge/reference/local-onenote-formats.md`; samples in
+  `knowledge/temp/local_test_data/`). Next step: spike the object-space
+  structure of a real `.one`, then approve.
 All earlier plans are DONE and archived (see below). New work starts
 with a new plan written per `../prompts/planning_rule.md`.
 
 ## Executed / archived (context only, no action)
 
+- `used or old planned/local-onenote-files.md` — **DONE** (archived
+  2026-12-12): `local <file.mht|dir> [--out <dir>]` CLI subcommand (`.mht`
+  multipart parser, page split on 20 pt title divs, per-page
+  `convertSourceHtml`, embedded parts → `_images/`; no sign-in) validated on
+  the real `knowledge base.mht` (181 pages, 142 images), 207/207 tests;
+  plus the VS Code "OneNote: Import local file…" command in the rebuilt
+  0.1.5 .vsix (813.1 KB). `.one`/`.onetoc2` split out into the DRAFT
+  `local-one-section-files.md` (MS-ONESTORE, not OLE).
 - `used or old planned/config-groups.md` — **DONE** (archived 2026-12-05):
   settings file regrouped into `auth` / `export` / `format` / `debug` / `convert`
   categories; `debugSource` renamed to `debug.saveSourceHtmlFiles`. Legacy flat

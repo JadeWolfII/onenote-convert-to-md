@@ -43,6 +43,17 @@ into the extension with esbuild, zero runtime dependencies).
    Right-click a **notebook or section** in the tree for inline actions:
    **Export this…** / **Dry run this…** (run on just that item). The view
    title bar also has a **Sign in** (key) button.
+   The container has a second view, **"Local files"** ($(files) icon), kept
+   visually separate from the Graph actions: its title bar has the
+   **Import local file(s)…** (⇩) and **Import local folder…** (🗀) buttons,
+   and the empty view shows a welcome message with the same command links.
+   They convert saved `.mht`/`.mhtml` web archives to Markdown **without
+   sign-in** (pick file(s) — or a folder, searched recursively — then the
+   output folder; each file becomes `<out>/<fileBase>/<page>.md` +
+   `_images/`, like the CLI `local` command — see [local_files.md](local_files.md)).
+   Files and folders get separate pickers on purpose: a single dialog with
+   both `canSelectFiles` and `canSelectFolders` shows only folders on some
+   platforms (GTK/Linux).
 4. Ctrl+Shift+P → **"OneNote: Sign in"**. With a valid cached token
    (`~/.onenote-convert-to-md/token.json`, shared with the CLI) it signs in
    instantly; otherwise a notification shows the device code (also copied to
@@ -126,7 +137,7 @@ channel.
 ## Layout
 
 - `src/extension.ts` — activation, commands (sign in / refresh / export /
-  dry run / filter pages), status bar, conflict QuickPick
+  dry run / filter pages / import local file), status bar, conflict QuickPick
 - `src/api.ts` — Graph client factory (token cache + device code + retries)
 - `src/notebookTree.ts` — tree data provider: notebook + section checkboxes,
   page-title filter

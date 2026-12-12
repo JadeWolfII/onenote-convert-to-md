@@ -34,9 +34,20 @@
           "id": "onenote.notebooks",
           "name": "Notebooks",
           "icon": "$(notebook)"
+        },
+        {
+          "id": "onenote.localFiles",
+          "name": "Local files",
+          "icon": "$(files)"
         }
       ]
     },
+    "viewsWelcome": [
+      {
+        "view": "onenote.localFiles",
+        "contents": "Convert locally saved OneNote files to Markdown — no sign-in needed.\n[Import local file(s)…](command:onenote.importLocal)\n[Import local folder…](command:onenote.importLocalFolder)\nPick `.mht`/`.mhtml` web archives (or a folder with them), then the output folder. Each file becomes `<out>/<fileBase>/<page>.md` plus `_images/`. See docs/local_files.md in the repo."
+      }
+    ],
     "commands": [
       {
         "command": "onenote.signIn",
@@ -62,6 +73,16 @@
         "command": "onenote.filterPages",
         "title": "OneNote: Filter pages…",
         "icon": "$(filter)"
+      },
+      {
+        "command": "onenote.importLocal",
+        "title": "OneNote: Import local file(s)…",
+        "icon": "$(import)"
+      },
+      {
+        "command": "onenote.importLocalFolder",
+        "title": "OneNote: Import local folder…",
+        "icon": "$(folder-opened)"
       },
       {
         "command": "onenote.exportItem",
@@ -90,6 +111,16 @@
           "command": "onenote.filterPages",
           "when": "view == onenote.notebooks",
           "group": "navigation"
+        },
+        {
+          "command": "onenote.importLocal",
+          "when": "view == onenote.localFiles",
+          "group": "navigation@1"
+        },
+        {
+          "command": "onenote.importLocalFolder",
+          "when": "view == onenote.localFiles",
+          "group": "navigation@2"
         },
         {
           "command": "onenote.signIn",

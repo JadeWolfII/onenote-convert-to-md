@@ -634,3 +634,111 @@ test("adjacent monospace paragraphs merge into ONE fence; separated ones stay ap
   assert.ok(fences[2].includes("=switch(\n)"));
   assert.ok(md.indexOf("StartDate:") < md.indexOf("=switch("), "prose before code");
 });
+
+test("OneNote layout table (border=0 + 1pt spacer cells) is unwrapped, not rendered as a pipe table", () => {
+  // shape taken from a real .mht web-archive export (page body inside an
+  // invisible layout table; content in one big rowspan cell)
+  const html = `<div>
+<table border=0 cellpadding=0 cellspacing=0 style='direction:ltr;border-collapse:collapse;border-width:0pt;width:13.9194in'>
+ <tr>
+  <td style='vertical-align:top;width:1px;height:1px;font-size:1pt'><p style='font-size:1pt'>&nbsp;</p></td>
+  <td style='vertical-align:top;width:6.9402in;height:1px;font-size:1pt'><p style='font-size:1pt'></p></td>
+  <td rowspan=2 style='vertical-align:top;width:6.1673in'>
+   <ul type=disc><li><span style='font-family:Calibri;font-size:11.0pt'>Report can be unzipped</span></li></ul>
+   <p><img src="knowledgebase_files/image001.png" width=588 height=630></p>
+   <table border=1 style='border-collapse:collapse;border-style:solid;border-color:#A3A3A3;border-width:1pt'>
+    <tr><td style='border-width:1pt'><p><b>Field</b></p></td><td style='border-width:1pt'><p><b>Description</b></p></td></tr>
+    <tr><td style='border-width:1pt'><p>Server</p></td><td style='border-width:1pt'><p>The server name</p></td></tr>
+   </table>
+  </td>
+ </tr>
+ <tr>
+  <td style='vertical-align:top;width:1px;font-size:1pt'><p style='font-size:1pt'>&nbsp;</p></td>
+ </tr>
+</table>
+</div>`;
+  const md = htmlToMd(html, {
+    imageResolver: (src) => (src.includes("image001") ? "![alt](_images/Page_1.png)" : null),
+  });
+  // layout table unwrapped: no pipe-table wrapper around the whole body
+  assert.ok(!md.includes("| --- | --- | --- |"), `layout table leaked as pipe table:\n${md}`);
+  // content flows normally
+  assert.match(md, /- Report can be unzipped/);
+  assert.match(md, /!\[alt\]\(_images\/Page_1\.png\)/);
+  // the nested REAL table (border=1) still renders as a pipe table
+  assert.match(md, /\| \*\*Field\*\* \| \*\*Description\*\* \|/);
+  assert.match(md, /\| Server \| The server name \|/);
+});
+
+test("borderless table WITHOUT 1pt spacer cells still renders as a pipe table", () => {
+  const html = `<table border=0><tr><td><p>a</p></td><td><p>b</p></td></tr><tr><td><p>c</p></td><td><p>d</p></td></tr></table>`;
+  const md = htmlToMd(html);
+  assert.match(md, /\| a \| b \|/);
+  assert.match(md, /\| c \| d \|/);
+});
+
+test(".mht hanging-indent paragraphs become nested list items with task markers", () => {
+  // shape from a real .mht export: top-level items are <p> with a negative
+  // text-indent and a To-Do checkbox <img>; sub-items are the following <ul>
+  const todo = `<img src="f/image077.png" width=16 height=16 alt="To Do">&nbsp;`;
+  const html = `<div>
+<p style='margin:0in;text-indent:-.1666in'>${todo}<span>Needed support for MSSQL:</span></p>
+<ul type=disc>
+ <li>${todo}<span>Bom</span></li>
+ <li>${todo}<span>Cost</span></li>
+</ul>
+<p style='margin:0in;text-indent:-.1666in'>${todo}<span>TIPS - BOM</span></p>
+<p style='margin:0in;margin-left:.375in;text-indent:-.1666in'>${todo}<span>Inventory reports</span></p>
+</div>`;
+  const md = htmlToMd(html, { imageResolver: () => null });
+  const lines = md.split("\n").filter((l) => l.trim());
+  assert.deepEqual(lines, [
+    "- [ ] Needed support for MSSQL:",
+    "  - [ ] Bom",
+    "  - [ ] Cost",
+    "- [ ] TIPS - BOM",
+    "  - [ ] Inventory reports",
+  ]);
+});
+
+test(".mht sublist as direct <ul> child of a parent <ul> nests one level deeper", () => {
+  // shape from a real .mht export: <ul type=circle> sits directly inside the
+  // parent <ul type=disc>, between <li> elements (Graph nests it inside the <li>)
+  const html = `<ul type=disc>
+ <li><span>Agenda (15min)</span></li>
+ <li><span>SSRS Overview</span></li>
+ <li><span>Paginated reports</span></li>
+ <ul type=circle>
+  <li><span>What they are</span></li>
+  <li><span>Possible data sources</span></li>
+  <ul type=disc>
+   <li><span>Deeper item</span></li>
+  </ul>
+ </ul>
+ <li><span>Report development prerequisites</span></li>
+</ul>`;
+  const md = htmlToMd(`<div>${html}</div>`);
+  const lines = md.split("\n").filter((l) => l.trim());
+  assert.deepEqual(lines, [
+    "- Agenda (15min)",
+    "- SSRS Overview",
+    "- Paginated reports",
+    "  - What they are",
+    "  - Possible data sources",
+    "    - Deeper item",
+    "- Report development prerequisites",
+  ]);
+});
+
+test("link wrapping only a locally-resolved image renders as the bare image", () => {
+  // .mht shape: <a href="remote-original"><img src="embedded part"></a>
+  const html = `<p><a href="http://remote.example/image10.png"><img src="f/image031.png" alt="image"></a></p>`;
+  const withResolver = htmlToMd(html, {
+    imageResolver: (src, alt) => (src === "f/image031.png" ? `![${alt}](_images/Page_1.png)` : null),
+  });
+  assert.equal(withResolver.trim(), "![image](_images/Page_1.png)");
+  // without a resolver the linked image is kept as-is (mdLink escapes the
+  // inner brackets in the link text)
+  const without = htmlToMd(html);
+  assert.equal(without.trim(), "[!\\[image\\](f/image031.png)](http://remote.example/image10.png)");
+});

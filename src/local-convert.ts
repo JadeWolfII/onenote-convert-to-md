@@ -11,7 +11,7 @@
 // failed downloads keep their original src/href.
 
 import path from "node:path";
-import { extractTags, htmlToMd } from "./html-to-md.ts";
+import { encodeMdPath, extractTags, htmlToMd } from "./html-to-md.ts";
 import { detectCodeLanguages, tidyProseEntities } from "./code-lang.ts";
 import { frontmatterBlock } from "./frontmatter.ts";
 import { sanitizeFilename } from "./sanitize.ts";
@@ -53,6 +53,11 @@ export interface LocalConvertOptions {
   /** Note title (usually the source file's base name). */
   title: string;
   /**
+   * Creation timestamp for the frontmatter `created` key (ISO-ish). When
+   * omitted, `<meta name="created">` in the HTML is used if present.
+   */
+  created?: string;
+  /**
    * Emit a YAML frontmatter block (title + tags extracted from the HTML;
    * no created/modified dates are available locally) (default: true).
    */
@@ -92,6 +97,16 @@ export interface LocalConvertOptions {
   fetchResource?: ResourceFetcher;
   /** Policy for existing _images/_attachments files (default: "skip"). */
   onConflict?: ConflictPolicy;
+  /**
+   * Treat `<object data-attachment="…" data="mhtatt:…">` (.mht `<<file>>`
+   * placeholders) as downloadable attachments (default: false).
+   */
+  mhtAttachments?: boolean;
+  /**
+   * When an attachment download fails, still emit the planned
+   * `_attachments/<name>` reference (the .mht may not embed the binary).
+   */
+  attachmentRefsOnFailure?: boolean;
   log?: (message: string) => void;
 }
 
@@ -113,8 +128,9 @@ export async function convertSourceHtml(
   let imageResolver: ((src: string, alt: string) => string | null) | undefined;
   let attachmentResolver: ((href: string, text: string) => string | null) | undefined;
   let resourceUrlResolver: ((url: string) => string | null) | undefined;
+  let downloaded: Awaited<ReturnType<typeof downloadPageResources>> | undefined;
   if ((opts.downloadResources ?? true) && opts.fetchResource && opts.pageDir) {
-    const downloaded = await downloadPageResources(html, {
+    downloaded = await downloadPageResources(html, {
       pageDir: opts.pageDir,
       pageBase: opts.pageBase ?? sanitizeFilename(opts.title),
       fetchResource: opts.fetchResource,
@@ -122,14 +138,16 @@ export async function convertSourceHtml(
       log,
       state: freshResourceDirState(),
       webAttachments: true,
+      mhtAttachments: opts.mhtAttachments,
+      attachmentRefsOnFailure: opts.attachmentRefsOnFailure,
     });
+    const dl = downloaded;
     imageResolver = (src, alt) => {
-      const local = downloaded.imagePaths.get(src);
+      const local = dl.imagePaths.get(src);
       return local ? `![${alt}](${local})` : null;
     };
-    attachmentResolver = (href) => downloaded.attachmentPaths.get(href) ?? null;
-    resourceUrlResolver = (url) =>
-      downloaded.imagePaths.get(url) ?? downloaded.attachmentPaths.get(url) ?? null;
+    attachmentResolver = (href) => dl.attachmentPaths.get(href) ?? null;
+    resourceUrlResolver = (url) => dl.imagePaths.get(url) ?? dl.attachmentPaths.get(url) ?? null;
   }
   let body = htmlToMd(html, {
     imageResolver,
@@ -137,6 +155,14 @@ export async function convertSourceHtml(
     resourceUrlResolver,
     highlightStyle: opts.highlightStyle,
   }).trim();
+  // Annotate attachments whose binary was not in the source (e.g. not
+  // embedded in a .mht): the link stays, with a note that the file is missing.
+  if (downloaded && downloaded.missingAttachments.length) {
+    for (const m of downloaded.missingAttachments) {
+      const p = encodeMdPath(`_attachments/${m.name}`);
+      body = body.replaceAll(`](${p})`, `](${p}) — not imported: missing in the .mht export`);
+    }
+  }
   // Async post-pass: tag bare code fences with the detected language
   // (warn-once if the detection model cannot load).
   const codeScope = opts.codeLanguageDetection ?? "marked";
@@ -163,7 +189,14 @@ export async function convertSourceHtml(
     body = `# ${opts.title}` + (body ? `\n\n${body}` : "");
   }
   if (opts.frontmatter ?? true) {
-    const fm = frontmatterBlock({ id: "", title: opts.title }, extractTags(html));
+    const created =
+      opts.created ??
+      /<meta\s+name="created"\s+content="([^"]+)"/i.exec(html)?.[1] ??
+      undefined;
+    const fm = frontmatterBlock(
+      { id: "", title: opts.title, createdDateTime: created },
+      extractTags(html),
+    );
     return `${fm}\n\n${body}`;
   }
   return body;

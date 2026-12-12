@@ -56,6 +56,11 @@ export interface DownloadedResources {
   imagePaths: Map<string, string>;
   /** attachment href → Markdown path (`_attachments/<name>`), percent-encoded. */
   attachmentPaths: Map<string, string>;
+  /**
+   * Attachments whose download failed but still got a reference
+   * (attachmentRefsOnFailure) — name is the planned `_attachments/<name>` file.
+   */
+  missingAttachments: { href: string; name: string }[];
   images: number;
   attachments: number;
 }
@@ -83,6 +88,17 @@ export async function downloadPageResources(
      * URL, not just a Graph resource URL) as a downloadable attachment.
      */
     webAttachments?: boolean;
+    /**
+     * Also treat `<object data-attachment="…" data="mhtatt:…">` (the .mht
+     * importer's `<<file>>` placeholders) as downloadable attachments.
+     */
+    mhtAttachments?: boolean;
+    /**
+     * When a download fails, still record the planned `_attachments/<name>`
+     * path for the reference (the .mht may not embed the binary — the link
+     * then points at the place where the file can be put).
+     */
+    attachmentRefsOnFailure?: boolean;
   },
 ): Promise<DownloadedResources> {
   const log = opts.log ?? (() => {});
@@ -140,13 +156,21 @@ export async function downloadPageResources(
   // otherwise append the sniffed extension. On a clash, insert the
   // abbreviated page name before the extension.
   let attachments = 0;
-  for (const { href, text } of extractAttachmentLinks(html, { webObjects: opts.webAttachments })) {
+  const missingAttachments: { href: string; name: string }[] = [];
+  for (const { href, text } of extractAttachmentLinks(html, {
+    webObjects: opts.webAttachments,
+    mhtAttachments: opts.mhtAttachments,
+  })) {
     if (state.attachmentPaths.has(href)) continue;
+    // Derive the file name up front so a failed download can still get a
+    // stable _attachments/<name> reference (attachmentRefsOnFailure).
+    const urlName = baseNameFromUrl(href);
+    const urlExt = extFromUrl(href);
+    const textExt = path.extname(text);
+    const preCandidate =
+      text && textExt ? sanitizeFilename(text) : urlName && urlExt ? sanitizeFilename(urlName) : "";
     try {
       const { data, contentType } = await opts.fetchResource(href);
-      const urlName = baseNameFromUrl(href);
-      const urlExt = extFromUrl(href);
-      const textExt = path.extname(text);
       let candidate: string;
       if (text && textExt) candidate = sanitizeFilename(text);
       else if (urlName && urlExt) candidate = sanitizeFilename(urlName);
@@ -173,10 +197,20 @@ export async function downloadPageResources(
       attachments++;
     } catch (err) {
       log(`warning: could not download attachment ${href}: ${(err as Error).message}`);
+      if (opts.attachmentRefsOnFailure && preCandidate) {
+        state.attachmentPaths.set(href, encodeMdPath(`_attachments/${preCandidate}`));
+        missingAttachments.push({ href, name: preCandidate });
+      }
     }
   }
 
-  return { imagePaths, attachmentPaths: state.attachmentPaths, images, attachments };
+  return {
+    imagePaths,
+    attachmentPaths: state.attachmentPaths,
+    missingAttachments,
+    images,
+    attachments,
+  };
 }
 
 /**

@@ -5,6 +5,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { exportNotebook } from "../../src/export.ts";
 import type { ExportResult } from "../../src/export.ts";
+import { collectMhtFiles, convertMhtFile } from "../../src/local/mht.ts";
 import { preloadCodeLanguageModel } from "../../src/code-lang.ts";
 import { clientId, initOutput, isSignedIn, makeClient, output } from "./api.ts";
 import { NotebookTreeProvider } from "./notebookTree.ts";
@@ -12,6 +13,21 @@ import type { Item } from "./notebookTree.ts";
 
 let tree: NotebookTreeProvider;
 let statusBar: vscode.StatusBarItem;
+
+/**
+ * Empty placeholder for the "Local files" view — the view itself carries no
+ * tree; its title-bar button (Import local file…) and the welcome content
+ * are the whole UI. Keeps local-file actions visually separated from the
+ * Graph-connection actions on the "Notebooks" view.
+ */
+class EmptyTreeProvider implements vscode.TreeDataProvider<never> {
+  getTreeItem(): never {
+    throw new Error("empty view");
+  }
+  getChildren(): never[] {
+    return [];
+  }
+}
 
 interface ExtSettings {
   linkStyle: "relative" | "wikilinks";
@@ -230,6 +246,147 @@ async function runExport(
   }
 }
 
+/**
+ * "OneNote: Import local file(s)…" — file picker for .mht/.mhtml web archives.
+ * Kept separate from the folder picker: mixing canSelectFiles + canSelectFolders
+ * in one showOpenDialog makes some platforms (GTK/Linux) show folders only.
+ */
+async function runImportLocalFiles(): Promise<void> {
+  const picked = await vscode.window.showOpenDialog({
+    canSelectFiles: true,
+    canSelectFolders: false,
+    canSelectMany: true,
+    filters: { "OneNote web archive": ["mht", "mhtml"] },
+    openLabel: "Import",
+    title: "OneNote: choose .mht/.mhtml file(s) to import (no sign-in needed)",
+  });
+  if (!picked?.length) return;
+  await runImportLocal(picked.map((u) => u.fsPath));
+}
+
+/**
+ * "OneNote: Import local folder…" — folder picker; every .mht/.mhtml inside is
+ * imported (recursively).
+ */
+async function runImportLocalFolder(): Promise<void> {
+  const picked = await vscode.window.showOpenDialog({
+    canSelectFiles: false,
+    canSelectFolders: true,
+    canSelectMany: false,
+    openLabel: "Import",
+    title: "OneNote: choose a folder with .mht/.mhtml files to import (no sign-in needed)",
+  });
+  if (!picked?.length) return;
+  await runImportLocal([picked[0].fsPath]);
+}
+
+/**
+ * Shared import flow — converts locally saved .mht/.mhtml web archives with NO
+ * sign-in (core src/local/mht.ts). Each source path (file or folder) is
+ * expanded to its .mht files, then the output folder is chosen, and each
+ * file runs under <outDir>/<fileBase>/ with the usual format settings.
+ */
+async function runImportLocal(sourcePaths: string[]): Promise<void> {
+  const s = settings();
+  const files: string[] = [];
+  for (const p of sourcePaths) {
+    try {
+      files.push(...(await collectMhtFiles(p)));
+    } catch (err) {
+      output.appendLine(`Skipping ${p}: ${(err as Error).message}`);
+      vscode.window.showWarningMessage(`Skipped ${path.basename(p)}: ${(err as Error).message}`);
+    }
+  }
+  if (files.length === 0) {
+    vscode.window.showWarningMessage("No .mht/.mhtml files found in the selection.");
+    return;
+  }
+  const onConflict = await resolveOnConflict(s);
+  const defaultDir = s.defaultOutDir ? vscode.Uri.file(expandHome(s.defaultOutDir)) : undefined;
+  const pickedOut = await vscode.window.showOpenDialog({
+    canSelectFolders: true,
+    canSelectFiles: false,
+    canSelectMany: false,
+    openLabel: "Import here",
+    defaultUri: defaultDir,
+    title: "Choose the output folder for the imported Markdown files",
+  });
+  if (!pickedOut?.length) return;
+  const outDir = pickedOut[0].fsPath;
+
+  const ac = new AbortController();
+  try {
+    const totals = await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Notification,
+        title: "OneNote: importing local files",
+        cancellable: true,
+      },
+      async (progress, token) => {
+        token.onCancellationRequested(() => ac.abort());
+        void preloadCodeLanguageModel();
+        const t = { pages: 0, images: 0, attachments: 0, skipped: 0, failed: 0 };
+        for (let i = 0; i < files.length; i++) {
+          if (ac.signal.aborted) throw new Error("Import aborted");
+          const file = files[i];
+          progress.report({
+            message: `${path.basename(file)} (${i + 1}/${files.length})`,
+            increment: 100 / files.length,
+          });
+          output.appendLine(`Importing ${file}`);
+          try {
+            const r = await convertMhtFile(file, {
+              outDir,
+              defaultTitle: path.basename(file, path.extname(file)),
+              frontmatter: s.frontmatter,
+              highlightStyle: s.highlightStyle,
+              codeLanguageDetection: s.codeLanguageDetection,
+              codeLanguageConfidence: s.codeLanguageConfidence,
+              codeLanguageExclude: s.codeLanguageExclude,
+              sqlDialects: s.sqlDialects,
+              downloadResources: s.downloadResources,
+              onConflict,
+              log: (m) => output.appendLine(m),
+            });
+            t.pages += r.pages;
+            t.images += r.images;
+            t.attachments += r.attachments;
+            t.skipped += r.skipped;
+            output.appendLine(
+              `Done: ${r.pages} page(s), ${r.images} image(s), ${r.attachments} attachment(s)` +
+                (r.skipped ? `, ${r.skipped} skipped (exist)` : "") +
+                ` → ${r.dir}`,
+            );
+          } catch (err) {
+            t.failed++;
+            output.appendLine(`FAILED ${file}: ${(err as Error).message}`);
+          }
+        }
+        return t;
+      },
+    );
+    const reveal = "Reveal in Explorer";
+    const pick = await vscode.window.showInformationMessage(
+      `OneNote import finished: ${totals.pages} page(s), ${totals.images} image(s), ` +
+        `${totals.attachments} attachment(s)` +
+        (totals.skipped ? `, ${totals.skipped} skipped` : "") +
+        (totals.failed ? `, ${totals.failed} file(s) FAILED (see log)` : ""),
+      reveal,
+    );
+    if (pick === reveal) {
+      await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(outDir));
+    }
+  } catch (err) {
+    if (ac.signal.aborted) {
+      output.appendLine("Import cancelled.");
+      vscode.window.showInformationMessage("OneNote import cancelled.");
+    } else {
+      output.appendLine(`Import failed: ${(err as Error).message}`);
+      vscode.window.showErrorMessage(`OneNote import failed: ${(err as Error).message}`);
+    }
+  }
+}
+
 export function activate(context: vscode.ExtensionContext): void {
   initOutput(context);
   statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left);
@@ -248,6 +405,14 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     view.onDidChangeCheckboxState((e) => {
       for (const [item, state] of e.items) tree.setChecked(item, state);
+    }),
+  );
+
+  // Second view in the same container: local (offline) actions live here,
+  // visually separated from the OneNote-connection actions on "Notebooks".
+  context.subscriptions.push(
+    vscode.window.createTreeView("onenote.localFiles", {
+      treeDataProvider: new EmptyTreeProvider(),
     }),
   );
 
@@ -295,6 +460,14 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!sel) return;
       void runExport(true, sel);
     }),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("onenote.importLocal", () => runImportLocalFiles()),
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("onenote.importLocalFolder", () => runImportLocalFolder()),
   );
 
   context.subscriptions.push(
