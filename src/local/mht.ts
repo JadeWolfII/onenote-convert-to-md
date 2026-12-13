@@ -31,47 +31,35 @@ export interface MhtDocument {
   parts: MhtPart[];
 }
 
-/** Decodes a quoted-printable body (latin1 string) to bytes. */
-function decodeQuotedPrintable(body: string): Buffer {
-  // soft line breaks first, then =XX hex escapes
-  const joined = body.replace(/=\r?\n/g, "");
-  const bytes: number[] = [];
-  for (let i = 0; i < joined.length; i++) {
-    const ch = joined[i];
-    if (ch === "=" && i + 2 < joined.length + 1 && /^[0-9A-Fa-f]{2}$/.test(joined.slice(i + 1, i + 3))) {
-      bytes.push(parseInt(joined.slice(i + 1, i + 3), 16));
-      i += 2;
-    } else {
-      bytes.push(ch.charCodeAt(0) & 0xff);
-    }
-  }
-  return Buffer.from(bytes);
+export interface LocalMhtOptions {
+  /** Output directory — the .mht becomes <outDir>/<mhtBase>/… */
+  outDir: string;
+  /** Page title used when the HTML has no title paragraphs (single-page .mht). */
+  defaultTitle: string;
+  frontmatter?: boolean;
+  highlightStyle?: "mark" | "color";
+  codeLanguageDetection?: "thorough" | "marked" | "aggressive" | "off";
+  codeLanguageConfidence?: number;
+  codeLanguageExclude?: string[];
+  sqlDialects?: boolean;
+  onConflict?: ConflictPolicy;
+  /** Download embedded parts into _images/_attachments (default true). */
+  downloadResources?: boolean;
+  log?: (message: string) => void;
 }
 
-function decodePartBody(body: string, encoding: string): Buffer {
-  const enc = encoding.toLowerCase();
-  if (enc === "quoted-printable") return decodeQuotedPrintable(body);
-  if (enc === "base64") return Buffer.from(body.replace(/\s+/g, ""), "base64");
-  // 7bit / 8bit / binary / unknown: bytes are already latin1-exact
-  return Buffer.from(body, "latin1");
+export interface LocalMhtResult {
+  dir: string;
+  pages: number;
+  images: number;
+  attachments: number;
+  skipped: number;
 }
 
-function parseHeaderBlock(block: string): Map<string, string> {
-  const headers = new Map<string, string>();
-  let lastKey: string | null = null;
-  for (const line of block.split(/\r?\n/)) {
-    if (/^\s/.test(line) && lastKey) {
-      // folded header line
-      headers.set(lastKey, headers.get(lastKey)! + " " + line.trim());
-      continue;
-    }
-    const m = /^([^:]+):\s?(.*)$/.exec(line);
-    if (m) {
-      lastKey = m[1].toLowerCase();
-      headers.set(lastKey, m[2]);
-    }
-  }
-  return headers;
+/** One page of a multi-page .mht: the title text and the page's HTML chunk. */
+export interface MhtPage {
+  title: string;
+  html: string;
 }
 
 /**
@@ -127,14 +115,6 @@ export function parseMht(buf: Buffer): MhtDocument {
   return { html: htmlPart.data.toString("utf8"), parts };
 }
 
-/** One page of a multi-page .mht: the title text and the page's HTML chunk. */
-export interface MhtPage {
-  title: string;
-  html: string;
-}
-
-const TITLE_STYLE_HINTS = ["calibri light", "font-size:20.0pt"];
-
 /**
  * Splits the single-document .mht HTML into pages. OneNote delimits pages by
  * the page-title paragraph — a <p> styled Calibri Light 20pt. Each chunk runs
@@ -169,55 +149,6 @@ export function splitMhtPages(html: string): MhtPage[] {
   return pages;
 }
 
-/** True when an HTML chunk carries no visible text (only wrapper tags). */
-function isBlankHtml(html: string): boolean {
-  return decodeEntities(html.replace(/<[^>]+>/g, "")).trim() === "";
-}
-
-const CZ_MONTHS: Record<string, string> = {
-  ledna: "01", února: "02", března: "03", dubna: "04", května: "05",
-  června: "06", července: "07", srpna: "08", září: "09", října: "10",
-  listopadu: "11", prosince: "12",
-};
-const EN_MONTHS: Record<string, string> = {
-  january: "01", february: "02", march: "03", april: "04", may: "05", june: "06",
-  july: "07", august: "08", september: "09", october: "10", november: "11", december: "12",
-};
-
-/**
- * Parses a OneNote .mht date line ("čtvrtek 27. května 2021" / "May 27, 2021" /
- * "27. 5. 2021" / ISO) plus a "7:13" time line into an ISO-ish local timestamp.
- */
-function parseMhtDate(dateText: string, timeText: string | null): string | null {
-  const d = decodeEntities(dateText).trim().replace(/\s+/g, " ");
-  const t = timeText ? decodeEntities(timeText).trim() : "";
-  const time = /^(\d{1,2}):(\d{2})/.exec(t);
-  const hhmm = time ? `${time[1].padStart(2, "0")}:${time[2]}` : "00:00";
-  let m: RegExpExecArray | null;
-  // Czech: "čtvrtek 27. května 2021" or "27. 5. 2021"
-  if ((m = /^\S*\s*(\d{1,2})\.\s*([a-záčďéěíňóřšťúůýž]+)\s+(\d{4})$/i.exec(d))) {
-    const month = CZ_MONTHS[m[2].toLowerCase()];
-    if (month) return `${m[3]}-${month}-${m[1].padStart(2, "0")}T${hhmm}`;
-  }
-  if ((m = /^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})$/.exec(d))) {
-    return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}T${hhmm}`;
-  }
-  // English: "May 27, 2021" / "Friday, January 24, 2020" / "27 May 2021"
-  if ((m = /^(?:[a-z]+,?\s+)?([a-z]+)\s+(\d{1,2}),?\s+(\d{4})$/i.exec(d))) {
-    const month = EN_MONTHS[m[1].toLowerCase()];
-    if (month) return `${m[3]}-${month}-${m[2].padStart(2, "0")}T${hhmm}`;
-  }
-  if ((m = /^(?:[a-z]+,?\s+)?(\d{1,2})\s+([a-z]+)\s+(\d{4})$/i.exec(d))) {
-    const month = EN_MONTHS[m[2].toLowerCase()];
-    if (month) return `${m[3]}-${month}-${m[1].padStart(2, "0")}T${hhmm}`;
-  }
-  // ISO: 2021-05-27
-  if ((m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d))) {
-    return `${m[1]}-${m[2]}-${m[3]}T${hhmm}`;
-  }
-  return null;
-}
-
 /**
  * .mht pages carry the creation date as one or two gray 10 pt paragraphs
  * right after the title ("čtvrtek 27. května 2021" + "7:13"). Extracts the
@@ -241,21 +172,6 @@ export function extractMhtCreated(html: string): { created: string | null; html:
   let out = html;
   for (const h of hits) out = out.replace(h.full, "");
   return { created, html: out };
-}
-
-/**
- * OneNote web archives mark file attachments as literal `<<name.ext>>` text
- * (the binary is a MIME part only when OneNote embedded it). Rewrite those
- * placeholders to `<object data-attachment>` so the standard attachment
- * pipeline (download to _attachments/ + hoisted "## Attachments" section)
- * picks them up exactly like the Graph export's `<object data-attachment>`.
- */
-function rewriteMhtAttachmentPlaceholders(html: string): string {
-  return html.replace(
-    /&lt;&lt;([^<&]+?)&gt;&gt;/g,
-    (_m, name: string) =>
-      `<object data-attachment="${name.replace(/"/g, "&quot;")}" data="mhtatt:${name.replace(/"/g, "%22")}"></object>`,
-  );
 }
 
 /**
@@ -287,31 +203,6 @@ export function resolveMhtPart(parts: MhtPart[], ref: string): MhtPart | null {
     if (norm === suffix || norm.endsWith("/" + suffix)) return p;
   }
   return null;
-}
-
-export interface LocalMhtOptions {
-  /** Output directory — the .mht becomes <outDir>/<mhtBase>/… */
-  outDir: string;
-  /** Page title used when the HTML has no title paragraphs (single-page .mht). */
-  defaultTitle: string;
-  frontmatter?: boolean;
-  highlightStyle?: "mark" | "color";
-  codeLanguageDetection?: "thorough" | "marked" | "aggressive" | "off";
-  codeLanguageConfidence?: number;
-  codeLanguageExclude?: string[];
-  sqlDialects?: boolean;
-  onConflict?: ConflictPolicy;
-  /** Download embedded parts into _images/_attachments (default true). */
-  downloadResources?: boolean;
-  log?: (message: string) => void;
-}
-
-export interface LocalMhtResult {
-  dir: string;
-  pages: number;
-  images: number;
-  attachments: number;
-  skipped: number;
 }
 
 /**
@@ -411,8 +302,6 @@ export async function convertMhtFile(
   return { dir, pages: pageList.length - skipped, images, attachments, skipped };
 }
 
-const MHT_EXTS = new Set([".mht", ".mhtml"]);
-
 /**
  * Collects .mht/.mhtml files from a path: the file itself, or every supported
  * file in the directory tree. Anything else (e.g. .one/.onetoc2) is rejected
@@ -443,3 +332,116 @@ export async function collectMhtFiles(target: string): Promise<string[]> {
   found.sort();
   return found;
 }
+
+function parseHeaderBlock(block: string): Map<string, string> {
+  const headers = new Map<string, string>();
+  let lastKey: string | null = null;
+  for (const line of block.split(/\r?\n/)) {
+    if (/^\s/.test(line) && lastKey) {
+      // folded header line
+      headers.set(lastKey, headers.get(lastKey)! + " " + line.trim());
+      continue;
+    }
+    const m = /^([^:]+):\s?(.*)$/.exec(line);
+    if (m) {
+      lastKey = m[1].toLowerCase();
+      headers.set(lastKey, m[2]);
+    }
+  }
+  return headers;
+}
+
+function decodePartBody(body: string, encoding: string): Buffer {
+  const enc = encoding.toLowerCase();
+  if (enc === "quoted-printable") return decodeQuotedPrintable(body);
+  if (enc === "base64") return Buffer.from(body.replace(/\s+/g, ""), "base64");
+  // 7bit / 8bit / binary / unknown: bytes are already latin1-exact
+  return Buffer.from(body, "latin1");
+}
+
+/** Decodes a quoted-printable body (latin1 string) to bytes. */
+function decodeQuotedPrintable(body: string): Buffer {
+  // soft line breaks first, then =XX hex escapes
+  const joined = body.replace(/=\r?\n/g, "");
+  const bytes: number[] = [];
+  for (let i = 0; i < joined.length; i++) {
+    const ch = joined[i];
+    if (ch === "=" && i + 2 < joined.length + 1 && /^[0-9A-Fa-f]{2}$/.test(joined.slice(i + 1, i + 3))) {
+      bytes.push(parseInt(joined.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else {
+      bytes.push(ch.charCodeAt(0) & 0xff);
+    }
+  }
+  return Buffer.from(bytes);
+}
+
+/** True when an HTML chunk carries no visible text (only wrapper tags). */
+function isBlankHtml(html: string): boolean {
+  return decodeEntities(html.replace(/<[^>]+>/g, "")).trim() === "";
+}
+
+/**
+ * Parses a OneNote .mht date line ("čtvrtek 27. května 2021" / "May 27, 2021" /
+ * "27. 5. 2021" / ISO) plus a "7:13" time line into an ISO-ish local timestamp.
+ */
+function parseMhtDate(dateText: string, timeText: string | null): string | null {
+  const d = decodeEntities(dateText).trim().replace(/\s+/g, " ");
+  const t = timeText ? decodeEntities(timeText).trim() : "";
+  const time = /^(\d{1,2}):(\d{2})/.exec(t);
+  const hhmm = time ? `${time[1].padStart(2, "0")}:${time[2]}` : "00:00";
+  let m: RegExpExecArray | null;
+  // Czech: "čtvrtek 27. května 2021" or "27. 5. 2021"
+  if ((m = /^\S*\s*(\d{1,2})\.\s*([a-záčďéěíňóřšťúůýž]+)\s+(\d{4})$/i.exec(d))) {
+    const month = CZ_MONTHS[m[2].toLowerCase()];
+    if (month) return `${m[3]}-${month}-${m[1].padStart(2, "0")}T${hhmm}`;
+  }
+  if ((m = /^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})$/.exec(d))) {
+    return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}T${hhmm}`;
+  }
+  // English: "May 27, 2021" / "Friday, January 24, 2020" / "27 May 2021"
+  if ((m = /^(?:[a-z]+,?\s+)?([a-z]+)\s+(\d{1,2}),?\s+(\d{4})$/i.exec(d))) {
+    const month = EN_MONTHS[m[1].toLowerCase()];
+    if (month) return `${m[3]}-${month}-${m[2].padStart(2, "0")}T${hhmm}`;
+  }
+  if ((m = /^(?:[a-z]+,?\s+)?(\d{1,2})\s+([a-z]+)\s+(\d{4})$/i.exec(d))) {
+    const month = EN_MONTHS[m[2].toLowerCase()];
+    if (month) return `${m[3]}-${month}-${m[1].padStart(2, "0")}T${hhmm}`;
+  }
+  // ISO: 2021-05-27
+  if ((m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d))) {
+    return `${m[1]}-${m[2]}-${m[3]}T${hhmm}`;
+  }
+  return null;
+}
+
+/**
+ * OneNote web archives mark file attachments as literal `<<name.ext>>` text
+ * (the binary is a MIME part only when OneNote embedded it). Rewrite those
+ * placeholders to `<object data-attachment>` so the standard attachment
+ * pipeline (download to _attachments/ + hoisted "## Attachments" section)
+ * picks them up exactly like the Graph export's `<object data-attachment>`.
+ */
+function rewriteMhtAttachmentPlaceholders(html: string): string {
+  return html.replace(
+    /&lt;&lt;([^<&]+?)&gt;&gt;/g,
+    (_m, name: string) =>
+      `<object data-attachment="${name.replace(/"/g, "&quot;")}" data="mhtatt:${name.replace(/"/g, "%22")}"></object>`,
+  );
+}
+
+const TITLE_STYLE_HINTS = ["calibri light", "font-size:20.0pt"];
+
+
+
+const CZ_MONTHS: Record<string, string> = {
+  ledna: "01", února: "02", března: "03", dubna: "04", května: "05",
+  června: "06", července: "07", srpna: "08", září: "09", října: "10",
+  listopadu: "11", prosince: "12",
+};
+const EN_MONTHS: Record<string, string> = {
+  january: "01", february: "02", march: "03", april: "04", may: "05", june: "06",
+  july: "07", august: "08", september: "09", october: "10", november: "11", december: "12",
+};
+
+const MHT_EXTS = new Set([".mht", ".mhtml"]);

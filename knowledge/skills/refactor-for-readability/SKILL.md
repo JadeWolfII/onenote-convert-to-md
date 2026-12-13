@@ -41,15 +41,22 @@ functions, prefer pure functions, comments explain *why* not *what*.
    code cleanup or it sits inside a block you are already rewriting;
    verify "dead" by grep for usages + the test suite, and mention anything
    left in place rather than deleting it silently.
-7. **Comments pass**: delete what-restating comments, shorten verbose ones,
+7. **Performance review — always question it**: even when the goal is
+   readability, look for obvious wins (accidental O(n²) scans, repeated
+   regex work in loops, re-reading files, serial awaits that could be
+   parallel, unbounded string concatenation in a loop). Fix only clear,
+   safe wins; measure before/after when in doubt (a quick timed run on a
+   real sample). If nothing is found, say so explicitly in the journal —
+   "no performance issue found" is a valid result, not a failure.
+8. **Comments pass**: delete what-restating comments, shorten verbose ones,
    keep why-comments (format quirks, non-obvious constraints). Move long
    explanations to `knowledge/reference/` docs, don't leave them inline.
-8. **Verify after every file**: full test suite green (no test edits unless
+9. **Verify after every file**: full test suite green (no test edits unless
    intended output changed), typecheck, and diff outputs vs. the baseline —
    only intended lines may differ (ideally none).
-9. **If the project has a bundled consumer** (e.g. a VS Code extension over
+10. **If the project has a bundled consumer** (e.g. a VS Code extension over
    the core): verify its compile/bundle still works after the split.
-10. **Bookkeeping in the same session**: update the plan doc + ROADMAP state
+11. **Bookkeeping in the same session**: update the plan doc + ROADMAP state
     line per step, journal session, and reference docs (test counts) if they
     changed. Never run git commits — the user handles git.
 

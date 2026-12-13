@@ -184,55 +184,6 @@ interface HistoryFile {
   files: Record<string, string>;
 }
 
-function sha1(data: Buffer | string): string {
-  return createHash("sha1").update(data).digest("hex");
-}
-
-async function sha1File(abs: string): Promise<string | null> {
-  try {
-    return sha1(await fs.readFile(abs));
-  } catch {
-    return null;
-  }
-}
-
-/** Hashes every file under `dir` (except the history file) into rel posix path → sha1. */
-async function hashTree(dir: string, base: string, out: Map<string, string>): Promise<void> {
-  let entries;
-  try {
-    entries = await fs.readdir(dir, { withFileTypes: true });
-  } catch {
-    return;
-  }
-  for (const e of entries) {
-    const abs = path.join(dir, e.name);
-    if (e.isDirectory()) await hashTree(abs, base, out);
-    else if (e.name !== HISTORY_FILE) {
-      const sha = await sha1File(abs);
-      if (sha) out.set(path.relative(base, abs).split(path.sep).join("/"), sha);
-    }
-  }
-}
-
-/**
- * Dry-run: sha of a planned file. Resource names guess the extension (no
- * download), so fall back to matching a sibling file with the same stem.
- */
-async function shaOfPlanned(notebookDir: string, rel: string): Promise<string | null> {
-  const abs = path.join(notebookDir, rel);
-  const direct = await sha1File(abs);
-  if (direct) return direct;
-  const stem = path.basename(abs, path.extname(abs));
-  try {
-    for (const f of await fs.readdir(path.dirname(abs))) {
-      if (path.basename(f, path.extname(f)) === stem) return sha1File(path.join(path.dirname(abs), f));
-    }
-  } catch {
-    // directory does not exist — nothing on disk
-  }
-  return null;
-}
-
 interface PageNode {
   page: PageMeta;
   children: PageNode[];
@@ -254,17 +205,6 @@ interface PageOut {
   absFile: string;
   /** The .md path relative to the notebook dir, posix separators. */
   relToNb: string;
-}
-
-/** page-id GUID from an `onenote:` URL, lowercased, braces stripped. */
-function pageIdFromUrl(url: string): string | null {
-  const m = /page-id=\??\{?([0-9a-fA-F-]{36})\}?/i.exec(url);
-  return m ? m[1].toLowerCase() : null;
-}
-
-/** page-id GUID from an internal `onenote:` link href; null for other links. */
-function pageIdFromOnNoteLink(href: string): string | null {
-  return /^onenote:/i.test(href) ? pageIdFromUrl(href) : null;
 }
 
 /** Per-directory naming/dedupe state (files, folders, images, attachments). */
@@ -354,21 +294,6 @@ export async function exportNotebook(
     if (guid) pageTargets.set(guid, entry);
   };
 
-  // Build the page tree from the flat listing (OneNote orders subpages
-  // right after their parent; `level` is the nesting depth).
-  const buildTree = (pages: PageMeta[]): PageNode[] => {
-    const roots: PageNode[] = [];
-    const stack: PageNode[] = [];
-    for (const page of pages) {
-      const node: PageNode = { page, children: [] };
-      const level = Math.max(0, page.level ?? 0);
-      while (stack.length > level) stack.pop();
-      if (stack.length === 0) roots.push(node);
-      else stack[stack.length - 1].children.push(node);
-      stack.push(node);
-    }
-    return roots;
-  };
 
   interface SectionPlan {
     sectionDir: string;
@@ -451,7 +376,7 @@ export async function exportNotebook(
       dir,
       uniqueName(stateFor(dir).usedNames, sanitizeFilename(section.displayName)),
     );
-    const roots = buildTree(pagesBySection.get(section.id) ?? []);
+    const roots = buildPageTree(pagesBySection.get(section.id) ?? []);
     const assign = (node: PageNode, dir: string): void => {
       const st = stateFor(dir);
       const pageBase = uniqueName(st.usedNames, sanitizeFilename(node.page.title || "Untitled"));
@@ -493,11 +418,8 @@ export async function exportNotebook(
     if (ref.kind === "section") planSection(ref.section, dir);
   }
 
-  // Total planned pages, for onPageProgress (write pass only).
-  const countPages = (node: PageNode): number =>
-    1 + node.children.reduce((sum, c) => sum + countPages(c), 0);
   let totalPages = 0;
-  for (const plan of sectionPlans) for (const root of plan.roots) totalPages += countPages(root);
+  for (const plan of sectionPlans) for (const root of plan.roots) totalPages += countPageTree(root);
 
   // --- write pass -----------------------------------------------------------
 
@@ -724,14 +646,8 @@ export async function exportNotebook(
     const prev = prevHistory.files;
     // Dry-run resource names guess the extension — match history entries by
     // path-without-extension as well as by exact path.
-    const stemKey = (rel: string): string => {
-      const i = rel.lastIndexOf("/");
-      const dir = i === -1 ? "" : rel.slice(0, i + 1);
-      const base = i === -1 ? rel : rel.slice(i + 1);
-      return dir + base.slice(0, base.length - path.extname(base).length);
-    };
     const prevByStem = new Map<string, string>();
-    for (const k of Object.keys(prev)) prevByStem.set(stemKey(k), k);
+    for (const k of Object.keys(prev)) prevByStem.set(stemKeyOf(k), k);
 
     const current = new Map<string, string | null>();
     if (dryRun) {
@@ -742,7 +658,7 @@ export async function exportNotebook(
     diff = { added: [], changed: [], unchanged: 0, removed: [] };
     const matchedPrev = new Set<string>();
     for (const [rel, sha] of current) {
-      const prevKey = rel in prev ? rel : prevByStem.get(stemKey(rel));
+      const prevKey = rel in prev ? rel : prevByStem.get(stemKeyOf(rel));
       if (prevKey === undefined || sha === null) diff.added.push(rel);
       else {
         matchedPrev.add(prevKey);
@@ -832,4 +748,95 @@ export async function exportNotebooks(api: OneNoteApi, opts: BatchOptions): Prom
     onProgress?.({ notebookIndex: i + 1, notebooksTotal: resolved.length, notebook: nb.displayName, phase: "done", result: r });
   }
   return { results, totalPages, totalImages, totalAttachments, totalErrors, totalSkipped };
+}
+
+function sha1(data: Buffer | string): string {
+  return createHash("sha1").update(data).digest("hex");
+}
+
+async function sha1File(abs: string): Promise<string | null> {
+  try {
+    return sha1(await fs.readFile(abs));
+  } catch {
+    return null;
+  }
+}
+
+/** Hashes every file under `dir` (except the history file) into rel posix path → sha1. */
+async function hashTree(dir: string, base: string, out: Map<string, string>): Promise<void> {
+  let entries;
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const e of entries) {
+    const abs = path.join(dir, e.name);
+    if (e.isDirectory()) await hashTree(abs, base, out);
+    else if (e.name !== HISTORY_FILE) {
+      const sha = await sha1File(abs);
+      if (sha) out.set(path.relative(base, abs).split(path.sep).join("/"), sha);
+    }
+  }
+}
+
+/**
+ * Dry-run: sha of a planned file. Resource names guess the extension (no
+ * download), so fall back to matching a sibling file with the same stem.
+ */
+async function shaOfPlanned(notebookDir: string, rel: string): Promise<string | null> {
+  const abs = path.join(notebookDir, rel);
+  const direct = await sha1File(abs);
+  if (direct) return direct;
+  const stem = path.basename(abs, path.extname(abs));
+  try {
+    for (const f of await fs.readdir(path.dirname(abs))) {
+      if (path.basename(f, path.extname(f)) === stem) return sha1File(path.join(path.dirname(abs), f));
+    }
+  } catch {
+    // directory does not exist — nothing on disk
+  }
+  return null;
+}
+
+/** page-id GUID from an `onenote:` URL, lowercased, braces stripped. */
+function pageIdFromUrl(url: string): string | null {
+  const m = /page-id=\??\{?([0-9a-fA-F-]{36})\}?/i.exec(url);
+  return m ? m[1].toLowerCase() : null;
+}
+
+/** page-id GUID from an internal `onenote:` link href; null for other links. */
+function pageIdFromOnNoteLink(href: string): string | null {
+  return /^onenote:/i.test(href) ? pageIdFromUrl(href) : null;
+}
+
+/**
+ * Builds the page tree from the flat listing (OneNote orders subpages
+ * right after their parent; `level` is the nesting depth).
+ */
+function buildPageTree(pages: PageMeta[]): PageNode[] {
+  const roots: PageNode[] = [];
+  const stack: PageNode[] = [];
+  for (const page of pages) {
+    const node: PageNode = { page, children: [] };
+    const level = Math.max(0, page.level ?? 0);
+    while (stack.length > level) stack.pop();
+    if (stack.length === 0) roots.push(node);
+    else stack[stack.length - 1].children.push(node);
+    stack.push(node);
+  }
+  return roots;
+}
+
+/** Total planned pages in a tree, for onPageProgress (write pass only). */
+function countPageTree(node: PageNode): number {
+  return 1 + node.children.reduce((sum, c) => sum + countPageTree(c), 0);
+}
+
+/** Path without its extension, for matching dry-run names against history. */
+function stemKeyOf(rel: string): string {
+  const i = rel.lastIndexOf("/");
+  const dir = i === -1 ? "" : rel.slice(0, i + 1);
+  const base = i === -1 ? rel : rel.slice(i + 1);
+  return dir + base.slice(0, base.length - path.extname(base).length);
 }

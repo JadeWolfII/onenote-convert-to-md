@@ -10,13 +10,16 @@ OBSOLETE (archived into `used or old planned/`).
 
 ## Active
 
-- `readable-core-refactor.md` — **DRAFT** (proposed 2026-12-12): clean-code
-  refactor of the converter core (html-to-md.ts, export.ts first; file splits
-  allowed with barrel re-export, stepdown ordering, intention-revealing
-  names, dedup + simplification of bloated blocks, dead-code removal,
-  why-only comments; behavior-preserving, 214 tests green + baseline output
-  diff after every step; then code-lang.ts / mht.ts / cli.ts). Workflow per
-  skill `refactor-for-readability`. Next step: user approves the plan.
+- `used or old planned/readable-core-refactor.md` — **DONE** (2026-12-12):
+  clean-code refactor of the converter core per skill
+  `refactor-for-readability`: html-to-md.ts split into `src/html-to-md/`
+  modules with barrel re-export + stepdown reorder + extracted helpers;
+  export.ts / code-lang.ts / local/mht.ts reordered and deduped
+  (`fencedBlock`, `buildPageTree`, `countPageTree`, `stemKeyOf`);
+  behavior-preserving — 214/214 tests, typecheck, extension bundle and
+  real-.mht output identical after every step; code-lang output identical on
+  40 real notes × 2 scopes; performance review: no issue found. 0.1.5 .vsix
+  rebuilt, user-confirmed in the real environment.
 - `local-one-section-files.md` — **DRAFT** (proposed 2026-12-12): support
   `.one` section/backup files in the `local` command — needs a hand-written
   MS-ONESTORE revision-store reader + MS-ONE XML → MD mapper (spike findings:
