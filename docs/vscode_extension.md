@@ -47,10 +47,13 @@ into the extension with esbuild, zero runtime dependencies).
    visually separate from the Graph actions: its title bar has the
    **Import local file(s)…** (⇩) and **Import local folder…** (🗀) buttons,
    and the empty view shows a welcome message with the same command links.
-   They convert saved `.mht`/`.mhtml` web archives to Markdown **without
-   sign-in** (pick file(s) — or a folder, searched recursively — then the
-   output folder; each file becomes `<out>/<fileBase>/<page>.md` +
-   `_images/`, like the CLI `local` command — see [local_files.md](local_files.md)).
+   They convert saved `.mht`/`.mhtml` web archives, `.one` section files and
+   `.onepkg` packages to Markdown **without sign-in** (pick file(s) — or a
+   folder, searched recursively — then the output folder; each `.mht` becomes
+   `<out>/<fileBase>/<page>.md` + `_images/`, each `.one` becomes
+   `<out>/<sectionBase>/<page>.md`, a `.onepkg` becomes
+   `<out>/<packageBase>/<sectionBase>/<page>.md`, like the CLI `local`
+   command — see [local_files.md](local_files.md)).
    Files and folders get separate pickers on purpose: a single dialog with
    both `canSelectFiles` and `canSelectFolders` shows only folders on some
    platforms (GTK/Linux).

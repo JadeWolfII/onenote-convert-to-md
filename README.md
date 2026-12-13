@@ -99,8 +99,9 @@ Full reference: [`docs/usage.md`](docs/usage.md) (usage guide),
 [`docs/settings.md`](docs/settings.md) (per-option details).
 
 Offline, without any sign-in, locally saved OneNote files convert with the
-`local` command — web archives (`.mht` / `.mhtml`) and `.one` section files
-from the automatic-backup folder — see [`docs/local_files.md`](docs/local_files.md).
+`local` command — web archives (`.mht` / `.mhtml`), `.one` section files (e.g.
+from the automatic-backup folder) and `.onepkg` packages ("Save As →
+Package") — see [`docs/local_files.md`](docs/local_files.md).
 
 ## VS Code extension
 
@@ -129,13 +130,13 @@ Mostly limits of what the Graph API serializes into page HTML (details in
   separated blocks
 - Local `.mht` imports are flat: a whole-notebook web archive contains no
   section/subpage hierarchy (only the page titles in navigation order), so
-  all pages land in one `<out>/<fileBase>/` folder — export each section as
-  its own `.mht` to get one folder per section (details in
-  `docs/local_files.md`)
+  all pages land in one `<out>/<fileBase>/` folder — use a `.one` backup
+  folder or a `.onepkg` package instead to get one folder per section
+  (details in `docs/local_files.md`)
 
 ## Development
 
-- `npm test` — `node:test` suite (230 tests), no build step
+- `npm test` — `node:test` suite (240 tests), no build step
 - `src/` — converter core (`graph/` client+auth, `export.ts`,
   `html-to-md.ts`, `frontmatter.ts`, `config.ts`, `args.ts`, `cli.ts`)
 - `tests/`, `docs/`, `vscode-extension/`, `knowledge/` (AI workspace:

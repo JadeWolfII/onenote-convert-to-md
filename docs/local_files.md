@@ -15,7 +15,10 @@ Each `.mht`/`.mhtml` file becomes a folder `<out>/<fileBase>/` containing one
 A `.one` section file becomes a folder `<out>/<sectionBase>/` the same way —
 one `.md` per page in the section, images in `_images/`, embedded files in
 `_attachments/`. A backup folder (one `.one` per section) therefore yields one
-subfolder per section, matching the Graph export's tree.
+subfolder per section, matching the Graph export's tree. A `.onepkg` package
+(a cabinet of `.one` files, e.g. "Save As → Package") is unpacked in memory
+(stored/MSZIP/LZX) and becomes `<out>/<packageBase>/<sectionBase>/`, i.e. the
+full `<notebook>/<section>/<page>.md` tree in one step.
 
 ## Which files are supported
 
@@ -24,7 +27,7 @@ subfolder per section, matching the Graph export's tree.
 | `.mht` / `.mhtml` (OneNote "Save As → Web archive", single file web page) | ✅ supported |
 | `.one` section files (incl. the automatic-backup folder) | ✅ supported |
 | `.onetoc2` (notebook table of contents) | ➖ not needed — the backup folder layout gives the tree |
-| `.onepkg` (package of `.one` files) | ❌ not yet (unpack the cabinet, the `.one` files inside work) |
+| `.onepkg` (package of `.one` files, "Save As → Package") | ✅ supported — cabinet unpacked in memory (stored/MSZIP/LZX), `.one` entries convert like loose files |
 | encrypted (password-protected) sections | ❌ clear error message |
 | OneDrive/FSSHTTPB-packaged `.one` | ❌ clear error message |
 
@@ -55,7 +58,7 @@ returns) plus the embedded images as binary parts. The importer:
 for existing `.md` files), `--code-language-detection` /
 `--code-language-confidence` / `--code-language-exclude` / `--sql-dialects`.
 `--out` defaults to `./onenote-export`. Passing a directory converts every
-`.mht`/`.mhtml`/`.one` inside it, recursively.
+`.mht`/`.mhtml`/`.one`/`.onepkg` inside it, recursively.
 
 ## How the `.one` conversion works
 
@@ -78,11 +81,28 @@ revision-store binaries. The importer (`src/local/one-store.ts`,
    hoisted into a trailing `## Attachments` section exactly like the Graph
    export (inline spots keep a `[name](#attachments)` cross-link).
 
+## How the `.onepkg` conversion works
+
+A `.onepkg` file is a Microsoft Cabinet (MSCF) — usually a single folder with
+one CFFILE per `.one` section (plus an `.onetoc2`). `src/local/cab.ts` parses
+the CFHEADER/CFFOLDER/CFFILE/CFDATA structures and decompresses each folder:
+stored (type 0), MSZIP (type 1, per-block "CK" + raw deflate via node:zlib) and
+LZX (type 3, a decoder in `src/local/lzx.ts` ported from libarchive's
+BSD-2-licensed `archive_read_support_format_cab.c`; the LZX window persists
+across CFDATA blocks and blocks may span CFDATA boundaries). Quantum and
+multi-part cabinets are rejected with a clear error. Each extracted `.one`
+then goes through the same converter as a loose section file.
+
+Validated on a real 20-section package ("knowledge base.onepkg", LZX
+window 2^18): all 19 `.one` entries extract and parse — 181 pages, 126
+images, 26 attachments, and the Markdown output is byte-identical to the
+loose-backup import except for pages that changed between the two snapshots.
+
 Validated on a real 20-section backup ("Knowledge base"): 181 pages,
 126 images, 26 attachments. Known gaps: ink strokes and other exotic objects
 are noted as "not exported" in place; pages whose content never synced into
-the file keep only their title; `.onetoc2` and `.onepkg` are not parsed
-(the folder layout already gives the notebook/section tree).
+the file keep only their title; `.onetoc2` is not parsed (the package/folder
+layout already gives the notebook/section tree).
 
 ## Tips
 

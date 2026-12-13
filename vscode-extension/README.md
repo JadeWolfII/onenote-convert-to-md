@@ -24,8 +24,8 @@ The Markdown layout is identical to the companion CLI (`onenote-convert-to-md`).
 - **Sidebar view "OneNote → Local files"** ($(files) icon): the offline side,
   visually separated from the Graph-connection actions above. Two title-bar
   buttons, both opening a picker and converting saved OneNote web archives
-  (`.mht`/`.mhtml`) and `.one` section files (e.g. from the automatic-backup
-  folder) to Markdown **without any sign-in**:
+  (`.mht`/`.mhtml`), `.one` section files (e.g. from the automatic-backup
+  folder) and `.onepkg` packages to Markdown **without any sign-in**:
   - **Import local file(s)…** (⇩)
   - **Import local folder…** (🗀, searched recursively)
   - Each file becomes `<out>/<fileBase>/<page>.md` plus `_images/` (and
@@ -35,6 +35,9 @@ The Markdown layout is identical to the companion CLI (`onenote-convert-to-md`).
   - A `.one` section file becomes `<out>/<sectionBase>/<page>.md` plus
     `_images/`/`_attachments/`, so importing a whole backup folder yields one
     folder per section automatically.
+  - A `.onepkg` package ("Save As → Package") is unpacked in memory and becomes
+    `<out>/<packageBase>/<sectionBase>/<page>.md` — the full notebook tree in
+    one step.
   - **Known limitation:** a whole-notebook `.mht` stores no section/subpage
     hierarchy (only page titles in navigation order), so all its pages land
     in the single `<fileBase>/` folder — unlike the Graph export's

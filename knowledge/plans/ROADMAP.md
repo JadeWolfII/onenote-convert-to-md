@@ -10,31 +10,29 @@ OBSOLETE (archived into `used or old planned/`).
 
 ## Active
 
-- `used or old planned/readable-core-refactor.md` — **DONE** (2026-12-12):
-  clean-code refactor of the converter core per skill
-  `refactor-for-readability`: html-to-md.ts split into `src/html-to-md/`
-  modules with barrel re-export + stepdown reorder + extracted helpers;
-  export.ts / code-lang.ts / local/mht.ts reordered and deduped
-  (`fencedBlock`, `buildPageTree`, `countPageTree`, `stemKeyOf`);
-  behavior-preserving — 214/214 tests, typecheck, extension bundle and
-  real-.mht output identical after every step; code-lang output identical on
-  40 real notes × 2 scopes; performance review: no issue found. 0.1.5 .vsix
-  rebuilt, user-confirmed in the real environment.
-- `local-one-section-files.md` — **DONE** (2026-12-12): `.one` section files in
-  `local` + VS Code "Import local …" pickers. Key finding: object data is NOT
-  compressed (the 0x80000000 leader is the ObjectSpaceObjectStreamHeader).
-  Full MS-ONESTORE parser (`src/local/one-store.ts`, `onestore.ts`),
-  PropertySet decode (`one-propset.ts`), object-graph walk (`one-doc.ts`),
-  GFM renderer (`one-md.ts`), `convertOneFile`/`collectOneFiles` (`one.ts`);
-  ported from MIT-licensed bonzewu/onenote. Validated on the real 20-section
-  backup: 181 pages, 126 images, 26 attachments; 230/230 tests, tsc clean.
-  Remaining known limits (documented in docs/local_files.md): `.onepkg`,
-  encrypted sections, OneDrive FSSHTTPB, ink strokes.
-All earlier plans are DONE and archived (see below). New work starts
-with a new plan written per `../prompts/planning_rule.md`.
+None right now — the last two plans (`local-one-section-files`,
+`local-onepkg-packages`) were DONE and archived 2026-12-12 (see below).
+New work starts with a new plan written per `../prompts/planning_rule.md`.
 
 ## Executed / archived (context only, no action)
 
+- `used or old planned/readable-core-refactor.md` — **DONE** (archived
+  2026-12-12): clean-code refactor of the converter core per skill
+  `refactor-for-readability` — behavior-preserving, 214/214 tests, 0.1.5 .vsix
+  rebuilt, user-confirmed.
+- `used or old planned/local-one-section-files.md` — **DONE** (archived
+  2026-12-12): `.one` section files in `local` + VS Code "Import local …"
+  pickers; full MS-ONESTORE parser (`src/local/one-store.ts`, `one-propset.ts`,
+  `one-doc.ts`, `one-md.ts`, `one.ts`, ported from MIT-licensed bonzewu/onenote).
+  Validated on the real 20-section backup: 181 pages, 126 images, 26
+  attachments; 240/240 tests, tsc clean.
+- `used or old planned/local-onepkg-packages.md` — **DONE** (archived
+  2026-12-12): `.onepkg` (MSCF cabinet of `.one` files) in `local` + both
+  import pickers; `src/local/cab.ts` (stored/MSZIP) + `src/local/lzx.ts`
+  (LZX ported from libarchive's BSD-2 cab reader) + `src/local/onepkg.ts`.
+  Validated on the real "knowledge base.onepkg" (LZX 2^18): 19 `.one` entries,
+  181 pages / 126 images / 26 attachments, output byte-identical to the
+  loose-backup import except pages changed between the snapshots.
 - `used or old planned/local-onenote-files.md` — **DONE** (archived
   2026-12-12): `local <file.mht|dir> [--out <dir>]` CLI subcommand (`.mht`
   multipart parser, page split on 20 pt title divs, per-page

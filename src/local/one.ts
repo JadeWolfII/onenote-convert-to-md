@@ -31,10 +31,19 @@ export interface LocalOneResult {
  * `defaultTitle` is used for the section name (usually the file base name).
  */
 export async function convertOneFile(oneFile: string, opts: LocalOneOptions): Promise<LocalOneResult> {
+  return convertOneData(path.basename(oneFile, path.extname(oneFile)), await fs.readFile(oneFile), opts);
+}
+
+/**
+ * Converts an in-memory `.one` section (e.g. extracted from a `.onepkg`
+ * package) into <outDir>/<sectionBase>/<page>.md. `name` is the section
+ * file's base name, used for the output folder and default title.
+ */
+export async function convertOneData(name: string, data: Buffer, opts: LocalOneOptions): Promise<LocalOneResult> {
   const log = opts.log ?? (() => {});
   const onConflict = opts.onConflict ?? "skip";
-  const base = path.basename(oneFile, path.extname(oneFile));
-  const store = parseOneStoreFile(await fs.readFile(oneFile));
+  const base = name;
+  const store = parseOneStoreFile(data);
   const section = buildSection(store, base);
   const dir = path.join(opts.outDir, sanitizeFilename(section.name));
   await fs.mkdir(dir, { recursive: true });

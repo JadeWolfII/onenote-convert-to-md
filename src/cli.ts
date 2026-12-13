@@ -4,7 +4,7 @@
 //   onenote-convert-to-md list
 //   onenote-convert-to-md export --notebook <name|id> --out <dir>
 //   onenote-convert-to-md convert --source <file.html> [--out <file.md|dir>]
-//   onenote-convert-to-md local <file.mht|file.one|dir> [--out <dir>]
+//   onenote-convert-to-md local <file.mht|file.one|file.onepkg|dir> [--out <dir>]
 //   onenote-convert-to-md --notebook <name|id> --out <dir>   (export is the default)
 //
 // The Entra app registration client id comes from --client-id or the
@@ -21,6 +21,7 @@ import { exportNotebook, exportNotebooks } from "./export.ts";
 import { convertSourceHtml, resolveConvertOutFile } from "./local-convert.ts";
 import { collectMhtFiles, convertMhtFile } from "./local/mht.ts";
 import { collectOneFiles, convertOneFile } from "./local/one.ts";
+import { collectOnepkgFiles, convertOnepkgFile } from "./local/onepkg.ts";
 import { loadConfigFile, DEFAULT_CONFIG_PATH } from "./config.ts";
 import { CODE_LANGUAGE_SCOPES } from "./code-lang.ts";
 import { parseArgs } from "./args.ts";
@@ -29,14 +30,14 @@ const USAGE = `Usage:
   onenote-convert-to-md list
   onenote-convert-to-md export --notebook <name|id> [--out <dir>]
   onenote-convert-to-md convert --source <file.html> [--out <file.md|dir>]
-  onenote-convert-to-md local <file.mht|file.one|dir> [--out <dir>]
+  onenote-convert-to-md local <file.mht|file.one|file.onepkg|dir> [--out <dir>]
   onenote-convert-to-md --notebook <name|id> [--out <dir>]   (shorthand for export)
 
 Options (both "--flag value" and "--flag=value" forms work):
   --notebook, -n   Notebook name or id to export (required unless --all)
   --source         Stored OneNote page HTML file to convert (convert command,
                    required; e.g. a _source/<page>.html saved with --debug-source)
-  (positional)     local command: .mht/.mhtml/.one file or a directory with them
+  (positional)     local command: .mht/.mhtml/.one/.onepkg file or a directory with them
                    (required) — converted offline into <out>/<fileBase>/
   --out, -o        Output directory (default: ./onenote-export; leading ~ expanded).
                    For convert: a .md file path or a directory; default is
@@ -74,6 +75,8 @@ each file becomes <out>/<fileBase>/ with one .md per OneNote page and the
 embedded images in _images/. .one section files (MS-ONESTORE revision
 stores, e.g. the automatic-backup folder) are parsed directly and become
 <out>/<sectionBase>/ with one .md per page plus _images/_attachments.
+.onepkg packages (cabinet of .one files, "Save As -> Package") are unpacked
+in memory (stored/MSZIP/LZX) and become <out>/<packageBase>/<sectionBase>/.
 It reuses the --frontmatter, --highlight-style, --code-language-* and
 --on-conflict options. See docs/local_files.md.
 
@@ -180,7 +183,7 @@ async function main(): Promise<void> {
 
   if (args.command === "local") {
     if (!args.path) {
-      throw new Error("Missing path: usage: onenote-convert-to-md local <file.mht|file.one|dir> [--out <dir>]");
+      throw new Error("Missing path: usage: onenote-convert-to-md local <file.mht|file.one|file.onepkg|dir> [--out <dir>]");
     }
     // a single-file path may be either type — a collector throws on the other
     // type, so collect each defensively
@@ -193,8 +196,9 @@ async function main(): Promise<void> {
     };
     const mhtFiles = await collectSafely(collectMhtFiles);
     const oneFiles = await collectSafely(collectOneFiles);
-    if (mhtFiles.length === 0 && oneFiles.length === 0) {
-      console.log(`No .mht/.mhtml/.one files found in ${args.path}.`);
+    const onepkgFiles = await collectSafely(collectOnepkgFiles);
+    if (mhtFiles.length === 0 && oneFiles.length === 0 && onepkgFiles.length === 0) {
+      console.log(`No .mht/.mhtml/.one/.onepkg files found in ${args.path}.`);
       return;
     }
     let totalPages = 0;
@@ -235,8 +239,24 @@ async function main(): Promise<void> {
         console.log(`error: ${path.basename(file)}: ${(e as Error).message}`);
       }
     }
+    for (const file of onepkgFiles) {
+      try {
+        const result = await convertOnepkgFile(file, {
+          outDir: out,
+          frontmatter,
+          onConflict: onConflict ?? "skip",
+          log: (m) => console.log(m),
+        });
+        totalPages += result.pages;
+        totalImages += result.images;
+        totalAttachments += result.attachments;
+        totalSkipped += result.skipped;
+      } catch (e) {
+        console.log(`error: ${path.basename(file)}: ${(e as Error).message}`);
+      }
+    }
     console.log(
-      `Done: ${mhtFiles.length + oneFiles.length} file(s), ${totalPages} page(s), ${totalImages} image(s), ` +
+      `Done: ${mhtFiles.length + oneFiles.length + onepkgFiles.length} file(s), ${totalPages} page(s), ${totalImages} image(s), ` +
         `${totalAttachments} attachment(s)` +
         (totalSkipped ? `, ${totalSkipped} skipped (exist)` : "") +
         ` → ${out}`,

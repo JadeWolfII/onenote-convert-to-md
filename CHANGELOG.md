@@ -23,8 +23,23 @@ CLI in the repo root rides along and is tagged with the same versions.
   `<out>/<sectionBase>/<page>.md`, so a whole backup folder yields one
   folder per section. Validated on a real 20-section backup: 181 pages,
   126 images, 26 attachments. Encrypted sections and OneDrive FSSHTTPB files
-  fail with a clear error; `.onepkg`/`.onetoc2` are not unpacked (documented
-  in `docs/local_files.md`).
+  fail with a clear error; `.onetoc2` is not parsed (documented in
+  `docs/local_files.md`).
+- **`.onepkg` packages (OneNote "Save As → Package") convert offline too** —
+  a `.onepkg` is a Microsoft Cabinet (MSCF) of `.one` section files. New
+  `src/local/cab.ts` parses CFHEADER/CFFOLDER/CFFILE/CFDATA and decompresses
+  stored, MSZIP (per-block "CK" + raw deflate) and LZX folders; the LZX
+  decoder (`src/local/lzx.ts`) is ported from libarchive's BSD-2-licensed
+  `archive_read_support_format_cab.c` (window persists across CFDATA blocks,
+  blocks may span CFDATA boundaries, E8 translation supported). Each
+  extracted `.one` converts exactly like a loose section file, so a package
+  becomes `<out>/<packageBase>/<sectionBase>/<page>.md` — the full notebook
+  tree in one step. Accepted by the `local` command and both VS Code import
+  pickers. Quantum and multi-part cabinets fail with a clear error.
+  Validated on a real 20-section package (LZX window 2^18, 3444 CFDATA
+  blocks): all 19 `.one` entries extract, 181 pages / 126 images / 26
+  attachments, output byte-identical to the loose-backup import except
+  pages that changed between the snapshots.
 - **New `local` command converts saved `.mht`/`.mhtml` web archives offline** —
   `onenote-convert-to-md local <file.mht|dir> [--out <dir>]` needs no client id
   or sign-in. A `.mht` (OneNote "Save As → Web archive") holds the whole
