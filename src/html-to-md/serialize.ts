@@ -13,8 +13,39 @@ import { rawText } from "./text.ts";
  * region (thorough/marked scopes) so the paste is not mis-tagged as code.
  */
 export function webPasteMd(el: Element, url: string, resolveUrl?: (url: string) => string | null): string {
-  const raw = sanitizeWebPaste(serializeNode(el, resolveUrl));
+  sanitizePasteElement(el); // structural pass: drop active content before serializing
+  const raw = sanitizeWebPaste(serializeNode(el, resolveUrl)); // string backstop
   return `\n\n<!-- onenote-web-paste: ${htmlCommentText(url)} -->\n${raw}\n<!-- /onenote-web-paste -->\n\n`;
+}
+
+/** Tags removed entirely (children too) from pasted web HTML. */
+const DANGEROUS_TAGS = new Set([
+  "script", "iframe", "frame", "frameset", "embed", "applet",
+  "meta", "base", "link", "form", "input", "button", "textarea", "select",
+]);
+
+/** URL-valued attributes whose values must not use a script scheme. */
+const URL_ATTRS = new Set(["href", "src", "data", "action", "formaction", "xlink:href", "poster", "background"]);
+
+/**
+ * Recursively cleans a parsed web-paste tree: listed tags are removed, `on*`
+ * event-handler attributes are stripped, and URL attributes with a script
+ * scheme are replaced with "#". Structural (not regex), so quoting style
+ * cannot bypass it.
+ */
+export function sanitizePasteElement(el: Element): void {
+  el.children = el.children.filter((c): c is Node => !(c.type === "element" && DANGEROUS_TAGS.has(c.name)));
+  for (const key of Object.keys(el.attrs)) {
+    const lk = key.toLowerCase();
+    if (lk.startsWith("on")) delete el.attrs[key];
+    else if (URL_ATTRS.has(lk) && isScriptUrl(el.attrs[key])) el.attrs[key] = "#";
+  }
+  for (const c of el.children) if (c.type === "element") sanitizePasteElement(c);
+}
+
+/** Script scheme in the value (`javascript:`/`vbscript:` anywhere, `data:` as scheme). */
+function isScriptUrl(val: string): boolean {
+  return /(javascript|vbscript)\s*:/i.test(val) || /^\s*data\s*:/i.test(val);
 }
 
 export function serializeNode(node: Node, resolveUrl?: (url: string) => string | null): string {
@@ -58,13 +89,21 @@ export function serializeNode(node: Node, resolveUrl?: (url: string) => string |
 
 /** Neutralizes active content in pasted web HTML (viewers render it as HTML). */
 export function sanitizeWebPaste(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script\s*>/gi, "")
-    .replace(/<style[\s\S]*?<\/style\s*>/gi, "")
-    .replace(/\son\w+\s*=\s*"[^"]*"/gi, "")
-    .replace(/((?:href|src)\s*=\s*")([^"]*)(")/gi, (m, pre: string, val: string, close: string) =>
-      /javascript:/i.test(val) ? `${pre}#${close}` : m,
-    );
+  return (
+    html
+      .replace(/<script[\s\S]*?<\/script\s*>/gi, "")
+      .replace(/<style[\s\S]*?<\/style\s*>/gi, "")
+      // event-handler attributes in any quoting style (double, single, unquoted)
+      .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+      // script-scheme URLs in href/src/data/action, any quoting style
+      .replace(
+        /((?:href|src|data|action)\s*=\s*)("[^"]*"|'[^']*'|[^\s>]+)/gi,
+        (m, pre: string, val: string) => {
+          const inner = val.replace(/^['"]|['"]$/g, "");
+          return isScriptUrl(inner) ? `${pre}"#"` : m;
+        },
+      )
+  );
 }
 
 /**

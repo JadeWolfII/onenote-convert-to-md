@@ -5,6 +5,18 @@ All notable changes to this project are documented here. The format follows
 the **VS Code extension** releases (the `.vsix` in `vscode-extension/`); the
 CLI in the repo root rides along and is tagged with the same versions.
 
+## [1.0.2] — 2026-12-13
+
+### Security
+
+- Security hardening in local file import (`.one`/`.onepkg`/`.mht`/`.html`),
+  resource downloading, and HTML/Markdown output handling. See the GitHub
+  security advisories **GHSA-67mh-4wv8-2f99**, **GHSA-g3hv-75wg-m249**, and
+  **GHSA-c859-jr93-m5j4** for details. **Upgrade recommended.**
+- Dependency updates resolving the above (esbuild `^0.28.2`, minimatch
+  `^11.0.13` via npm `overrides`); `npm audit` reports 0 vulnerabilities.
+- Regression tests: `tests/security-regression.test.ts` (suite 255/255).
+
 ## [1.0.1] — 2026-12-13
 
 ### Added

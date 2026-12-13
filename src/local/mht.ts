@@ -17,6 +17,7 @@ import { decodeEntities } from "../html-to-md.ts";
 import { convertSourceHtml } from "../local-convert.ts";
 import { resolveConflict, type ConflictPolicy } from "../resources.ts";
 import { sanitizeFilename, uniqueName } from "../sanitize.ts";
+import { assertPublicHttpUrl } from "../resource-url.ts";
 
 export interface MhtPart {
   contentType: string;
@@ -247,6 +248,7 @@ export async function convertMhtFile(
     const part = resolveMhtPart(doc.parts, url);
     if (part) return { data: part.data, contentType: part.contentType };
     if (/^https?:\/\//i.test(url)) {
+      assertPublicHttpUrl(url); // URLs come from the .mht: public hosts only
       const res = await fetch(url);
       if (!res.ok) throw new Error(`download failed: ${res.status} ${res.statusText}`);
       return { data: Buffer.from(await res.arrayBuffer()), contentType: res.headers.get("content-type") };

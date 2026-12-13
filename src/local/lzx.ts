@@ -282,8 +282,16 @@ export class LzxDecoder {
     this.out = new Uint8Array(uncompSize);
     this.outPos = 0;
     while (this.outPos < uncompSize) {
+      const outBefore = this.outPos;
+      const bitsBefore = this.br.pos * 8 - this.br.avail; // total bits consumed so far
       if (this.state < ST_MAIN) this.readBlocks();
       else this.decodeBlocks();
+      // A pass that neither produced output nor consumed input would loop
+      // forever (the bit stream is fixed per CFDATA) — treat it as a corrupt
+      // stream instead.
+      if (this.outPos === outBefore && this.br.pos * 8 - this.br.avail === bitsBefore) {
+        throw new LzxError("no progress — truncated or corrupt stream");
+      }
     }
     if (this.translation) {
       applyTranslation(this.out, this.translationSize, blockIndex * MAX_UNCOMPRESS_SIZE);

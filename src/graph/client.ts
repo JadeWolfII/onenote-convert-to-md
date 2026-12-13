@@ -1,6 +1,7 @@
 // Microsoft Graph API client for OneNote resources.
 
 import type { Notebook, PageMeta, Section, SectionGroup } from "../model.ts";
+import { isGraphResourceUrl } from "../resource-url.ts";
 
 const GRAPH = "https://graph.microsoft.com/v1.0";
 
@@ -172,6 +173,11 @@ export class GraphClient implements OneNoteApi {
   }
 
   async fetchResource(url: string): Promise<{ data: Buffer; contentType: string | null }> {
+    // Only attach credentials to verified Graph URLs — callers may pass
+    // URLs taken from external note content.
+    if (!isGraphResourceUrl(url)) {
+      throw new Error(`refusing to send credentials to non-Graph URL: ${url}`);
+    }
     const res = await this.fetchWithRetry(url);
     if (!res.ok) {
       throw new Error(`Resource download failed: ${res.status} ${res.statusText} ${url}`);

@@ -19,6 +19,7 @@ import type {
   TextRun,
   Unsupported,
 } from "./one-model.ts";
+import { sanitizePathComponent } from "../sanitize.ts";
 
 export interface RenderedPage {
   markdown: string;
@@ -151,9 +152,10 @@ class AssetAllocator {
   }
   add(data: Buffer, suggestedName: string | null, defaultStem: string, defaultSuffix: string): string {
     const m = /^(.*?)(\.[A-Za-z0-9]{1,8})?$/.exec(suggestedName ?? "");
-    const stem = (m?.[1] ?? "").trim() || defaultStem;
+    // suggestedName comes from an external file — keep it one safe path component
+    const stem = sanitizePathComponent(m?.[1] ?? "") || defaultStem;
     const suffix = (m?.[2] ?? defaultSuffix).toLowerCase();
-    let name = `${this.opts.pageBase}_${stem}${suffix}`;
+    let name = sanitizePathComponent(`${this.opts.pageBase}_${stem}${suffix}`) || `${defaultStem}${suffix}`;
     for (let i = 2; this.used.has(name.toLowerCase()); i++) name = `${this.opts.pageBase}_${stem}-${i}${suffix}`;
     this.used.add(name.toLowerCase());
     const dir = this.kind === "image" ? this.opts.imageDir : this.opts.attachmentDir;

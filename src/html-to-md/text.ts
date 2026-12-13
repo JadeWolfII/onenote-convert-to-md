@@ -33,9 +33,13 @@ export function mdLink(text: string, href: string): string {
  * spaces.
  */
 
-/** Escapes characters that would otherwise be interpreted as Markdown. */
+/**
+ * Escapes characters that would otherwise be interpreted as Markdown — plus
+ * `<`/`>`, so literal text stays literal in renderers that allow raw HTML.
+ * `\<`/`\>` are valid CommonMark escapes and render as the literal characters.
+ */
 export function escapeMd(text: string): string {
-  return text.replace(/([\\`*_[\]])/g, "\\$1");
+  return text.replace(/([\\`*_[\]<>])/g, "\\$1");
 }
 
 /** A Markdown inline link with the link text's brackets escaped. */

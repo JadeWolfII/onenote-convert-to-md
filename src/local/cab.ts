@@ -114,15 +114,31 @@ export function parseCab(buf: Buffer): { folders: CabFolder[]; files: CabFileRef
  * The window (LZX) / dictionary (MSZIP) state is per folder, so blocks must
  * be fed in order.
  */
-export function extractCabFolder(buf: Buffer, folder: CabFolder, cbCFData = 0): Buffer {
+/**
+ * Safety cap on decompressed size. 2 GiB per folder / 8 GiB per cabinet is
+ * far above any real OneNote section file, but bounds what a malformed
+ * cabinet can make the process allocate.
+ */
+export const MAX_FOLDER_UNCOMPRESSED = 2 * 1024 * 1024 * 1024;
+export const MAX_CAB_UNCOMPRESSED = 8 * 1024 * 1024 * 1024;
+
+export function extractCabFolder(
+  buf: Buffer,
+  folder: CabFolder,
+  cbCFData = 0,
+  maxUncompressed = MAX_FOLDER_UNCOMPRESSED,
+): Buffer {
   const cfdataHeaderSize = 8 + cbCFData; // csum(4) + cbData(2) + cbUncomp(2) [+ per-CFDATA reserve]
   const chunks: Buffer[] = [];
   let off = folder.coffCabStart;
   let lzx: LzxDecoder | null = null;
+  let total = 0;
   for (let i = 0; i < folder.cfdataCount; i++) {
     if (off + 8 > buf.length) throw new CabError("truncated CFDATA header");
     const cbData = buf.readUInt16LE(off + 4);
     const cbUncomp = buf.readUInt16LE(off + 6);
+    total += cbUncomp;
+    if (total > maxUncompressed) throw new CabError(`folder decompressed size exceeds the ${maxUncompressed}-byte safety limit`);
     const dataOff = off + cfdataHeaderSize;
     if (dataOff + cbData > buf.length) throw new CabError("truncated CFDATA payload");
     const comp = buf.subarray(dataOff, dataOff + cbData);
@@ -159,7 +175,14 @@ export function extractCabFolder(buf: Buffer, folder: CabFolder, cbCFData = 0): 
 /** Extracts every file entry of the cabinet (all folders). */
 export function extractCab(buf: Buffer): CabEntry[] {
   const { folders, files, cbCFData } = parseCab(buf);
-  const folderStreams = folders.map((f) => extractCabFolder(buf, f, cbCFData));
+  const folderStreams: Buffer[] = [];
+  let total = 0;
+  for (const f of folders) {
+    const stream = extractCabFolder(buf, f, cbCFData, MAX_CAB_UNCOMPRESSED - total);
+    total += stream.length;
+    if (total > MAX_CAB_UNCOMPRESSED) throw new CabError(`cabinet decompressed size exceeds the ${MAX_CAB_UNCOMPRESSED}-byte safety limit`);
+    folderStreams.push(stream);
+  }
   const entries: CabEntry[] = [];
   for (const f of files) {
     if (IFOLDER_CONTINUED.has(f.folder)) {

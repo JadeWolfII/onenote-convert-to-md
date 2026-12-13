@@ -17,6 +17,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { getAccessToken } from "./graph/auth.ts";
 import { GraphClient } from "./graph/client.ts";
+import { assertPublicHttpUrl, isGraphResourceUrl } from "./resource-url.ts";
 import { exportNotebook, exportNotebooks } from "./export.ts";
 import { convertSourceHtml, resolveConvertOutFile } from "./local-convert.ts";
 import { collectMhtFiles, convertMhtFile } from "./local/mht.ts";
@@ -282,12 +283,13 @@ async function main(): Promise<void> {
     // original src/href is kept. Non-http(s) references never reach it.
     const fetchResource = async (url: string): Promise<{ data: Buffer; contentType: string | null }> => {
       if (/^https?:\/\//i.test(url)) {
-        if (/graph\.microsoft\.com/i.test(url)) {
+        if (isGraphResourceUrl(url)) {
           if (!clientId) {
             throw new Error("Graph resource URL — pass --client-id or set ONENOTE_CLIENT_ID to download it");
           }
           return client.fetchResource(url);
         }
+        assertPublicHttpUrl(url); // resource URLs from note content: public hosts only
         const res = await fetch(url);
         if (!res.ok) throw new Error(`download failed: ${res.status} ${res.statusText}`);
         return { data: Buffer.from(await res.arrayBuffer()), contentType: res.headers.get("content-type") };

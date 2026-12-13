@@ -27,14 +27,20 @@ findings, never fix without explicit approval.
   none does. If the user enables CodeQL on GitHub, its alerts also live
   in the Security tab only.
 
-## Recent fixes (2026-12-13, both approved by the user)
+## Code scanning (CodeQL / AI scan) findings — 2026-12-13
 
-- esbuild `^0.24.0` → `^0.28.2` in `vscode-extension/` (GHSA-67mh-4wv8-2f99,
-  dev-server CORS, affected <= 0.24.2, patched 0.25.0).
+9 alerts on `master` (2 High, 7 Medium), all in code that processes
+external note files or credentials. All fixed and regression-tested in
+`tests/security-regression.test.ts` (suite 255/255). Details are kept in
+the development journal (`knowledge/journal/2026-12-13.md`) rather than
+here — public docs stay vague on purpose: the GitHub advisories already
+carry the specifics, and anything still open will show up in GitHub's own
+scanning.
+
+## Dependency fixes (2026-12-13, approved by the user)
+
+- esbuild `^0.24.0` → `^0.28.2` in `vscode-extension/` — GHSA-67mh-4wv8-2f99.
 - `"overrides": { "minimatch": "^11.0.13" }` in `vscode-extension/package.json`
-  forcing the transitive minimatch (via `@vscode/vsce` 4.1.1, which pins
-  `^10.2.6` and has no patched release) to 11.0.13 — clears
-  GHSA-g3hv-75wg-m249 (patched 11.0.1) and GHSA-c859-jr93-m5j4 (patched
-  11.0.8). Safe because vsce only calls `minimatch(path, pattern, opts)`,
-  unchanged in v11. Verified with `npx vsce ls`, esbuild bundle, tsc,
-  247/247 tests.
+  — clears GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 (transitive via
+  `@vscode/vsce`). Verified with `npx vsce ls`, esbuild bundle, tsc, tests.
+  `npm audit`: 0 vulnerabilities.

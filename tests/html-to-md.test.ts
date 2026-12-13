@@ -219,10 +219,11 @@ test("runs of 2+ single-line plain paragraphs are tightened (unmarked lists)", (
 
 test("link whose text equals the URL exports as a bare URL (case_9 follow-up: link text == URL → bare autolink)", () => {
   // OneNote's cite renders as From <a href="u">u</a> — [u](u) is noisy;
-  // bare URL + the surrounding < > is a CommonMark autolink in renderers
+  // bare URL + surrounding < > would be a CommonMark autolink, but < > in
+  // text are escaped now — renderers still autolink the bare URL
   assert.equal(
     htmlToMd(`<p>From &lt;<a href="https://x.y/z?a=1#f">https://x.y/z?a=1#f</a>&gt;</p>`),
-    "From <https://x.y/z?a=1#f>",
+    "From \\<https://x.y/z?a=1#f\\>",
   );
   assert.equal(htmlToMd(`<p><a href="https://x.y/z">https://x.y/z</a></p>`), "https://x.y/z");
   // distinct link text keeps the normal [text](href) form
@@ -392,7 +393,8 @@ test("blockquote, code block, inline code, hr, br", () => {
 
 test("entities are decoded and markdown chars escaped", () => {
   const html = `<p>Fish &amp; Chips &lt;tag&gt; &#65;&#x42; 2 * 3 _x_ [y]</p>`;
-  assert.equal(htmlToMd(html), "Fish & Chips <tag> AB 2 \\* 3 \\_x\\_ \\[y\\]");
+  // < > are escaped too, so literal text stays literal when rendered
+  assert.equal(htmlToMd(html), "Fish & Chips \\<tag\\> AB 2 \\* 3 \\_x\\_ \\[y\\]");
 });
 
 test("script/style/head are dropped, unknown tags keep their text", () => {
