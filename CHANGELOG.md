@@ -5,6 +5,25 @@ All notable changes to this project are documented here. The format follows
 the **VS Code extension** releases (the `.vsix` in `vscode-extension/`); the
 CLI in the repo root rides along and is tagged with the same versions.
 
+## [1.0.1] — 2026-12-13
+
+### Fixed
+
+- LZX decoder edge case in `.onepkg` extraction: an uncompressed block ending
+  exactly at a CFDATA boundary no longer makes the reader run past the block
+  output into a bogus "truncated stream" error (`src/local/lzx.ts`).
+
+### Changed
+
+- The test suite no longer depends on the gitignored local sample files
+  (`knowledge/temp/local_test_data/…`) — those tests silently skipped on a
+  fresh clone. `tests/local-onepkg.test.ts` now builds its own LZX-compressed
+  cabinets in memory with a minimal test-only LZX encoder (verbatim blocks
+  with literals and a match, an uncompressed block with odd-size padding, and a
+  two-CFDATA case proving the LZX window persists across CFDATA blocks);
+  `tests/local-one.test.ts` collector tests create their own scratch files.
+  Suite: 241/241, no test touches gitignored paths.
+
 ## [1.0.0] — 2026-12-12
 
 ### Added

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { Buffer } from "node:buffer";
 import { decodePropertySet, EMPTY_PROPERTY_SET, Prop, PropertySet, PropertyType } from "../src/local/one-propset.ts";
 import { CompactID, ExtendedGUID, Reader, type ObjectEntry } from "../src/local/one-store.ts";
@@ -162,33 +163,19 @@ test("renderOnePage emits frontmatter, title and assets", () => {
   assert.deepEqual([...assets[1].data], [9]);
 });
 
-// --- integration on the real sample (skipped when the gitignored sample is absent) ---
-
-const SAMPLE_DIR = path.join("knowledge", "temp", "local_test_data", "Knowledge base");
-const SAMPLE = path.join(SAMPLE_DIR, "SSRS.one");
-const hasSample = fs.existsSync(SAMPLE);
-
-test("real SSRS.one parses into a section with pages", { skip: !hasSample }, () => {
-  const store = parseOneStoreFile(fs.readFileSync(SAMPLE));
-  const section = buildSection(store, "SSRS");
-  assert.ok(section.pages.length >= 30, `expected >=30 pages, got ${section.pages.length}`);
-  const titles = section.pages.map((p) => p.title);
-  assert.ok(titles.includes("Dynamic column width"));
-  const page = section.pages.find((p) => p.title === "Dynamic column width")!;
-  assert.ok(page.elements.length > 0, "page has content elements");
-  const allText = JSON.stringify(page.elements);
-  assert.ok(allText.includes("row group"), "page text content present");
-});
+// --- collectors (self-contained: files created in a scratch dir) -----------
 
 test("collectors: a single .one file is found by collectOneFiles, rejected by collectMhtFiles", async () => {
   const { collectOneFiles } = await import("../src/local/one.ts");
   const { collectMhtFiles } = await import("../src/local/mht.ts");
-  if (!hasSample) return; // needs a real file on disk
-  const dir = path.dirname(SAMPLE);
-  assert.deepEqual(await collectOneFiles(SAMPLE), [SAMPLE]);
-  await assert.rejects(() => collectMhtFiles(SAMPLE), /unsupported file type/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "one-collect-"));
+  const one = path.join(dir, "Section.one");
+  const mht = path.join(dir, "archive.mht");
+  fs.writeFileSync(one, Buffer.from("dummy"));
+  fs.writeFileSync(mht, Buffer.from("dummy"));
+  assert.deepEqual(await collectOneFiles(one), [one]);
+  await assert.rejects(() => collectMhtFiles(one), /unsupported file type/);
   // a folder yields the .one files and no throw from either collector
-  const fromDir = await collectOneFiles(dir);
-  assert.ok(fromDir.some((f) => f.endsWith("SSRS.one")));
-  assert.deepEqual(await collectMhtFiles(dir), []);
+  assert.deepEqual(await collectOneFiles(dir), [one]);
+  assert.deepEqual(await collectMhtFiles(dir), [mht]);
 });

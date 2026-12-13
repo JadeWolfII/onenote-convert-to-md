@@ -312,6 +312,7 @@ export class LzxDecoder {
     }
 
     for (;;) {
+      if (this.outPos >= this.out.length) return; // CFDATA output full — resume with the next CFDATA
       if (this.state === ST_COPY_UNCOMP1) {
         // raw bytes of an uncompressed block; the block may span CFDATA
         // boundaries, so pause when this CFDATA's output buffer is full

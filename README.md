@@ -136,7 +136,7 @@ Mostly limits of what the Graph API serializes into page HTML (details in
 
 ## Development
 
-- `npm test` — `node:test` suite (240 tests), no build step
+- `npm test` — `node:test` suite (241 tests), no build step
 - `src/` — converter core (`graph/` client+auth, `export.ts`,
   `html-to-md.ts`, `frontmatter.ts`, `config.ts`, `args.ts`, `cli.ts`)
 - `tests/`, `docs/`, `vscode-extension/`, `knowledge/` (AI workspace:
