@@ -28,6 +28,10 @@ At the start of every session:
    happened). Check the schedule list first and do not duplicate an existing
    loop. Schedules are per-session, so this must be recreated in each new
    session.
+5. Run the security scan (see `knowledge/reference/security-scanning.md`):
+   `npm audit` in the repo root and in `vscode-extension/`, and check the
+   state of `.github/` (dependabot.yml, workflows). Report any findings;
+   fixes need explicit approval per "Don't" below.
 
 ## Development journal
 
