@@ -5,10 +5,26 @@ All notable changes to this project are documented here. The format follows
 the **VS Code extension** releases (the `.vsix` in `vscode-extension/`); the
 CLI in the repo root rides along and is tagged with the same versions.
 
-## [0.1.5] — Unreleased
+## [1.0.0] — 2026-12-12
 
 ### Added
 
+- **`.one` section files (MS-ONESTORE revision stores, e.g. the automatic
+  backup folder) convert offline too** — the `local` command and the VS Code
+  **Import local file(s)/folder…** pickers now accept `.mht`/`.mhtml`/`.one`.
+  A hand-written MS-ONESTORE parser (`src/local/one-store.ts`, `one-propset.ts`,
+  `one-doc.ts`, `one-md.ts`, `one.ts`; adapted from the MIT-licensed
+  bonzewu/onenote) reads the header, transaction log, file node lists,
+  revision manifests and object declarations, decodes the uncompressed
+  ObjectSpaceObjectPropSet property sets, walks the section → page-series →
+  page object graph and renders GFM Markdown (headings, lists, to-do
+  checkboxes, tables, links, inline formatting); images/attachments come from
+  the FileDataStore into `_images/`/`_attachments/`. Each `.one` becomes
+  `<out>/<sectionBase>/<page>.md`, so a whole backup folder yields one
+  folder per section. Validated on a real 20-section backup: 181 pages,
+  126 images, 26 attachments. Encrypted sections and OneDrive FSSHTTPB files
+  fail with a clear error; `.onepkg`/`.onetoc2` are not unpacked (documented
+  in `docs/local_files.md`).
 - **New `local` command converts saved `.mht`/`.mhtml` web archives offline** —
   `onenote-convert-to-md local <file.mht|dir> [--out <dir>]` needs no client id
   or sign-in. A `.mht` (OneNote "Save As → Web archive") holds the whole
@@ -20,8 +36,7 @@ CLI in the repo root rides along and is tagged with the same versions.
   `_images/<page>_<n>.<ext>` with the links rewritten (extension sniffed
   from the bytes; non-embedded internet image URLs are fetched directly).
   Output: `<out>/<fileBase>/<page>.md`. A directory argument is searched
-  recursively. `.one`/`.onetoc2` are rejected with a clear error (they are
-  MS-ONESTORE revision stores — not supported yet). New `src/local/mht.ts`;
+  recursively. New `src/local/mht.ts`;
   validated on a real 181-page / 135-image notebook export. Docs:
   `docs/local_files.md`.
 - **VS Code extension: "OneNote: Import local file…" command on its own

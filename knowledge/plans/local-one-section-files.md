@@ -1,7 +1,25 @@
 # Plan: Local `.one` section file support (local-one-section-files)
 
-Status: DRAFT — proposed 2026-12-12 (deferred out of `local-onenote-files`,
-which shipped `.mht` support + the VS Code "Import local file…" command).
+Status: **DONE** (implemented 2026-12-12; validated on the real 20-section
+"Knowledge base" backup: 181 pages, 126 images, 26 attachments; suite
+230/230, tsc clean, extension bundle builds).
+
+Key finding that unblocked everything: object data chunks are **NOT
+compressed** — the 4-byte `0x80000000` leader is the
+ObjectSpaceObjectStreamHeader (Count=0, OsidStreamNotPresent=1) of the
+ObjectSpaceObjectPropSet (MS-ONESTORE 2.6.5), not a compression signature.
+The earlier LZ hunt (Spike 3) was chasing a misread. See
+`../reference/local-onenote-formats.md` "Spike 4".
+
+Implementation: `src/local/one-store.ts` (header, transaction log,
+committed-count-aware node lists, revision manifests with dependent chains,
+global id tables, object declarations, FileDataStore), `one-propset.ts`
+(ObjectSpaceObjectPropSet/PropertySet decode, MS-ONE property ids),
+`one-doc.ts` (section → page-series → page object-graph walk → content
+model), `one-md.ts` (model → GFM Markdown + assets), `one.ts`
+(`convertOneFile`/`collectOneFiles`, same `<out>/<base>/` layout as `.mht`).
+Ported/adapted from the MIT-licensed github.com/bonzewu/onenote parser.
+Wired into the `local` CLI command and the VS Code "Import local …" pickers.
 
 ## Overview
 
@@ -16,34 +34,33 @@ Python onenote2xml / one-extract, Rust onenote.rs, libmson).
 
 ## Step-by-step
 
-1. **MS-ONESTORE reader** (`src/local/onestore.ts`): parse the header, walk
-   the FileNode graph to the object spaces + revision manifests, take the
-   latest revision per object, decompress object data per the spec. Validate
-   against the real samples in `knowledge/temp/local_test_data/` (20 `.one`
-   files + 2 `.onetoc2`); fail with a clear "unsupported/corrupt .one" error.
-2. **MS-ONE XML → Markdown mapper** (`src/local/one-xml-to-md.ts`): map
-   `Page`/`Outline`/`OE`/`T` runs (CDATA text), `List`, `Table`, QuickStyle
-   formatting, image/attachment object references to Markdown; export the
-   referenced binary objects into `_images/`/`_attachments/` (extension
-   sniffed via `src/filetype.ts`). Reuse formatting semantics from
-   `html-to-md.ts` where they match.
-3. **Wire into `local`**: `collectMhtFiles` → a generic collector accepting
-   `.one` (and `.onetoc2` for the notebook tree/section order when importing
-   a whole backup folder); per-section output `<out>/<section>/<page>.md`.
-4. **VS Code extension**: the "Import local file…" picker also accepts
-   `.one` files/folders.
-5. **Tests + docs**: fixtures from scrubbed real samples; `docs/local_files.md`
-   updated.
+1. **MS-ONESTORE reader** — DONE (`src/local/one-store.ts` + legacy container
+   helpers in `src/local/onestore.ts`): header, transaction log, node lists,
+   revision manifests, object declarations, FileDataStore. Validated on the
+   real samples (20 `.one` files); clear errors for encrypted/FSSHTTPB files.
+2. **MS-ONE object graph → Markdown** — DONE (`one-propset.ts`, `one-doc.ts`,
+   `one-md.ts`): page content in `.one` is an object graph (not XML) — outline
+   elements, text runs with formatting/hyperlinks, lists, checkboxes, tables,
+   images/attachments via the FileDataStore → GFM Markdown.
+3. **Wire into `local`** — DONE: `collectOneFiles` + `convertOneFile`,
+   per-section output `<out>/<sectionBase>/<page>.md` + `_images/`/`_attachments/`.
+4. **VS Code extension** — DONE: "Import local file(s)…"/"folder…" pickers
+   accept `.mht`/`.mhtml`/`.one`.
+5. **Tests + docs** — DONE: `tests/local-one.test.ts` (12 tests, incl. a
+   real-sample integration test that skips when the gitignored sample is
+   absent); `docs/local_files.md`, READMEs updated.
 
 ## Challenges and how to address them
 
-- Spec-heavy binary format with version-dependent layout — follow
-  [MS-ONESTORE]/[MS-ONE] strictly, validate on the user's real files, never
-  crash on corrupt input.
-- Object compression and property sets are the hard part — budget most of the
-  effort here; consider porting the relevant parts of onenote.rs/onenote2xml.
-- Scope: `.onepkg` (Cabinet wrapper) and `.onetoc2` parsing only if cheap
-  after the reader exists.
+- Spec-heavy binary format — followed [MS-ONESTORE]/[MS-ONE], validated on
+  the user's real files, corrupt input raises `OneStoreError` (caught per
+  file in the CLI/extension, never a crash).
+- The suspected "object compression" turned out to be a misread stream header;
+  no decompression needed. Property sets + object-graph walk were the real
+  work — ported from the MIT-licensed bonzewu/onenote reference.
+- Out of scope (documented as limitations): `.onepkg` cabinets, `.onetoc2`
+  parsing (folder layout suffices), encrypted sections, OneDrive FSSHTTPB
+  packaging, ink strokes (noted in place as "not exported").
 
 ## Dependencies and how to manage them
 

@@ -12,15 +12,21 @@ Each `.mht`/`.mhtml` file becomes a folder `<out>/<fileBase>/` containing one
 `.md` per OneNote page plus the embedded resources in `_images/`
 (and `_attachments/` when present). Example: `knowledge base.mht` →
 `md-export/knowledge base/Filters in cloud.md`, `…/_images/…`.
+A `.one` section file becomes a folder `<out>/<sectionBase>/` the same way —
+one `.md` per page in the section, images in `_images/`, embedded files in
+`_attachments/`. A backup folder (one `.one` per section) therefore yields one
+subfolder per section, matching the Graph export's tree.
 
 ## Which files are supported
 
 | Format | Support |
 |---|---|
 | `.mht` / `.mhtml` (OneNote "Save As → Web archive", single file web page) | ✅ supported |
-| `.one` section files (incl. the automatic-backup folder) | ❌ not yet — see below |
-| `.onetoc2` (notebook table of contents) | ❌ not used — the folder layout gives the tree |
-| `.onepkg` (package of `.one` files) | ❌ not yet |
+| `.one` section files (incl. the automatic-backup folder) | ✅ supported |
+| `.onetoc2` (notebook table of contents) | ➖ not needed — the backup folder layout gives the tree |
+| `.onepkg` (package of `.one` files) | ❌ not yet (unpack the cabinet, the `.one` files inside work) |
+| encrypted (password-protected) sections | ❌ clear error message |
+| OneDrive/FSSHTTPB-packaged `.one` | ❌ clear error message |
 
 ## How the `.mht` conversion works
 
@@ -49,18 +55,34 @@ returns) plus the embedded images as binary parts. The importer:
 for existing `.md` files), `--code-language-detection` /
 `--code-language-confidence` / `--code-language-exclude` / `--sql-dialects`.
 `--out` defaults to `./onenote-export`. Passing a directory converts every
-`.mht`/`.mhtml` inside it, recursively.
+`.mht`/`.mhtml`/`.one` inside it, recursively.
 
-## Why `.one` is not supported yet
+## How the `.one` conversion works
 
 Modern `.one` section files are **not** OLE compound files — they are
 [MS-ONESTORE](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-onestore/ae670cd2-4b38-4b24-82d1-87cfb2cc3725)
-revision-store binaries with compressed object data, and there is no
-off-the-shelf JavaScript parser for them. The usual workaround is exactly the
-`.mht` above: in OneNote use **File → Save As → Web archive (.mht)** (or
-"Export" with the web-archive format) for the notebook/section you want to
-migrate — one file covers all of its pages. `.one` support is planned as a
-separate workstream (a hand-written MS-ONESTORE reader).
+revision-store binaries. The importer (`src/local/one-store.ts`,
+`one-propset.ts`, `one-doc.ts`, `one-md.ts`) parses them directly:
+
+1. header + transaction log (committed node counts) → file node list
+   fragments → object spaces → latest revision → object declarations
+   (global-id tables resolve the compact object ids),
+2. each object's data chunk is an `ObjectSpaceObjectPropSet` — **not
+   compressed** — decoded into typed properties (MS-OSHARED property set),
+3. the section object graph is walked (`jcidSectionNode` → page series →
+   per-page object spaces → page → outline elements → text runs / tables /
+   images / attachments), and rendered to Markdown (headings, lists,
+   checkboxes, GFM tables, links, inline formatting),
+4. embedded binaries (images, attachments) are read from the file's
+   FileDataStore and written to `_images/` / `_attachments/`; attachments are
+   hoisted into a trailing `## Attachments` section exactly like the Graph
+   export (inline spots keep a `[name](#attachments)` cross-link).
+
+Validated on a real 20-section backup ("Knowledge base"): 181 pages,
+126 images, 26 attachments. Known gaps: ink strokes and other exotic objects
+are noted as "not exported" in place; pages whose content never synced into
+the file keep only their title; `.onetoc2` and `.onepkg` are not parsed
+(the folder layout already gives the notebook/section tree).
 
 ## Tips
 

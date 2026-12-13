@@ -314,8 +314,8 @@ export async function collectMhtFiles(target: string): Promise<string[]> {
     const ext = path.extname(target).toLowerCase();
     if (!MHT_EXTS.has(ext)) {
       throw new Error(
-        `unsupported file type "${ext || "(none)"}": the local command supports ${[...MHT_EXTS].join(", ")} ` +
-          "(.one/.onetoc2 section files are not supported yet — they are MS-ONESTORE revision stores)",
+        `unsupported file type "${ext || "(none)"}": expected ${[...MHT_EXTS].join(", ")} ` +
+          "(`.one` section files are handled by the `.one` collector)",
       );
     }
     return [target];

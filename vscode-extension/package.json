@@ -2,7 +2,7 @@
   "name": "onenote-convert-to-md",
   "displayName": "OneNote to Markdown",
   "description": "Export OneNote notebooks to a Markdown file tree — sidebar notebook/section picker with checkboxes, sign-in, export with progress.",
-  "version": "0.1.5",
+  "version": "1.0.0",
   "private": true,
   "license": "MIT",
   "publisher": "JadeWolfII",
@@ -45,7 +45,7 @@
     "viewsWelcome": [
       {
         "view": "onenote.localFiles",
-        "contents": "Convert locally saved OneNote files to Markdown — no sign-in needed.\n[Import local file(s)…](command:onenote.importLocal)\n[Import local folder…](command:onenote.importLocalFolder)\nPick `.mht`/`.mhtml` web archives (or a folder with them), then the output folder. Each file becomes `<out>/<fileBase>/<page>.md` plus `_images/`. See docs/local_files.md in the repo."
+        "contents": "Convert locally saved OneNote files to Markdown — no sign-in needed.\n[Import local file(s)…](command:onenote.importLocal)\n[Import local folder…](command:onenote.importLocalFolder)\nPick `.mht`/`.mhtml` web archives or `.one` section files (or a folder with them), then the output folder. Each file becomes `<out>/<fileBase>/<page>.md` plus `_images/`. See docs/local_files.md in the repo."
       }
     ],
     "commands": [

@@ -24,19 +24,23 @@ The Markdown layout is identical to the companion CLI (`onenote-convert-to-md`).
 - **Sidebar view "OneNote → Local files"** ($(files) icon): the offline side,
   visually separated from the Graph-connection actions above. Two title-bar
   buttons, both opening a picker and converting saved OneNote web archives
-  (`.mht`/`.mhtml`) to Markdown **without any sign-in**:
+  (`.mht`/`.mhtml`) and `.one` section files (e.g. from the automatic-backup
+  folder) to Markdown **without any sign-in**:
   - **Import local file(s)…** (⇩)
   - **Import local folder…** (🗀, searched recursively)
   - Each file becomes `<out>/<fileBase>/<page>.md` plus `_images/` (and
     `_attachments/`); the empty view shows a welcome message with the same
     commands. Attachments not embedded in the .mht are still listed under
     `## Attachments` with a "not imported: missing in the .mht export" note.
+  - A `.one` section file becomes `<out>/<sectionBase>/<page>.md` plus
+    `_images/`/`_attachments/`, so importing a whole backup folder yields one
+    folder per section automatically.
   - **Known limitation:** a whole-notebook `.mht` stores no section/subpage
     hierarchy (only page titles in navigation order), so all its pages land
     in the single `<fileBase>/` folder — unlike the Graph export's
     `<notebook>/<section>/<page>.md` tree. To get one folder per section,
-    export each section from OneNote as its own `.mht` and use **Import
-    local folder…**.
+    export each section from OneNote as its own `.mht` (or import the backup
+    folder's `.one` files) and use **Import local folder…**.
 - **Export**: 
   - pages for exported in following structure:
     - `<out>/<notebook>/<section>/<page>.md` (section groups nest as folders; a page with subpages becomes a folder with a same-named `.md` inside)

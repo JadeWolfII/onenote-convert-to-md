@@ -20,12 +20,16 @@ OBSOLETE (archived into `used or old planned/`).
   real-.mht output identical after every step; code-lang output identical on
   40 real notes × 2 scopes; performance review: no issue found. 0.1.5 .vsix
   rebuilt, user-confirmed in the real environment.
-- `local-one-section-files.md` — **DRAFT** (proposed 2026-12-12): support
-  `.one` section/backup files in the `local` command — needs a hand-written
-  MS-ONESTORE revision-store reader + MS-ONE XML → MD mapper (spike findings:
-  `knowledge/reference/local-onenote-formats.md`; samples in
-  `knowledge/temp/local_test_data/`). Next step: spike the object-space
-  structure of a real `.one`, then approve.
+- `local-one-section-files.md` — **DONE** (2026-12-12): `.one` section files in
+  `local` + VS Code "Import local …" pickers. Key finding: object data is NOT
+  compressed (the 0x80000000 leader is the ObjectSpaceObjectStreamHeader).
+  Full MS-ONESTORE parser (`src/local/one-store.ts`, `onestore.ts`),
+  PropertySet decode (`one-propset.ts`), object-graph walk (`one-doc.ts`),
+  GFM renderer (`one-md.ts`), `convertOneFile`/`collectOneFiles` (`one.ts`);
+  ported from MIT-licensed bonzewu/onenote. Validated on the real 20-section
+  backup: 181 pages, 126 images, 26 attachments; 230/230 tests, tsc clean.
+  Remaining known limits (documented in docs/local_files.md): `.onepkg`,
+  encrypted sections, OneDrive FSSHTTPB, ink strokes.
 All earlier plans are DONE and archived (see below). New work starts
 with a new plan written per `../prompts/planning_rule.md`.
 

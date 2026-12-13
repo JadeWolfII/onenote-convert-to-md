@@ -98,9 +98,9 @@ Instead of long flag lists, options can live in a JSON settings file — copy
 Full reference: [`docs/usage.md`](docs/usage.md) (usage guide),
 [`docs/settings.md`](docs/settings.md) (per-option details).
 
-Offline, without any sign-in, locally saved OneNote web archives (`.mht` /
-`.mhtml`) convert with the `local` command — see
-[`docs/local_files.md`](docs/local_files.md).
+Offline, without any sign-in, locally saved OneNote files convert with the
+`local` command — web archives (`.mht` / `.mhtml`) and `.one` section files
+from the automatic-backup folder — see [`docs/local_files.md`](docs/local_files.md).
 
 ## VS Code extension
 
@@ -135,7 +135,7 @@ Mostly limits of what the Graph API serializes into page HTML (details in
 
 ## Development
 
-- `npm test` — `node:test` suite (214 tests), no build step
+- `npm test` — `node:test` suite (230 tests), no build step
 - `src/` — converter core (`graph/` client+auth, `export.ts`,
   `html-to-md.ts`, `frontmatter.ts`, `config.ts`, `args.ts`, `cli.ts`)
 - `tests/`, `docs/`, `vscode-extension/`, `knowledge/` (AI workspace:

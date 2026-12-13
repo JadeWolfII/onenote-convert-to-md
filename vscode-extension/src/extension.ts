@@ -6,6 +6,7 @@ import * as vscode from "vscode";
 import { exportNotebook } from "../../src/export.ts";
 import type { ExportResult } from "../../src/export.ts";
 import { collectMhtFiles, convertMhtFile } from "../../src/local/mht.ts";
+import { collectOneFiles, convertOneFile } from "../../src/local/one.ts";
 import { preloadCodeLanguageModel } from "../../src/code-lang.ts";
 import { clientId, initOutput, isSignedIn, makeClient, output } from "./api.ts";
 import { NotebookTreeProvider } from "./notebookTree.ts";
@@ -247,7 +248,7 @@ async function runExport(
 }
 
 /**
- * "OneNote: Import local file(s)…" — file picker for .mht/.mhtml web archives.
+ * "OneNote: Import local file(s)…" — file picker for .mht/.mhtml/.one local files.
  * Kept separate from the folder picker: mixing canSelectFiles + canSelectFolders
  * in one showOpenDialog makes some platforms (GTK/Linux) show folders only.
  */
@@ -256,17 +257,17 @@ async function runImportLocalFiles(): Promise<void> {
     canSelectFiles: true,
     canSelectFolders: false,
     canSelectMany: true,
-    filters: { "OneNote web archive": ["mht", "mhtml"] },
+    filters: { "OneNote local files": ["mht", "mhtml", "one"] },
     openLabel: "Import",
-    title: "OneNote: choose .mht/.mhtml file(s) to import (no sign-in needed)",
+    title: "OneNote: choose .mht/.mhtml/.one file(s) to import (no sign-in needed)",
   });
   if (!picked?.length) return;
   await runImportLocal(picked.map((u) => u.fsPath));
 }
 
 /**
- * "OneNote: Import local folder…" — folder picker; every .mht/.mhtml inside is
- * imported (recursively).
+ * "OneNote: Import local folder…" — folder picker; every .mht/.mhtml/.one inside
+ * is imported (recursively).
  */
 async function runImportLocalFolder(): Promise<void> {
   const picked = await vscode.window.showOpenDialog({
@@ -274,31 +275,34 @@ async function runImportLocalFolder(): Promise<void> {
     canSelectFolders: true,
     canSelectMany: false,
     openLabel: "Import",
-    title: "OneNote: choose a folder with .mht/.mhtml files to import (no sign-in needed)",
+    title: "OneNote: choose a folder with .mht/.mhtml/.one files to import (no sign-in needed)",
   });
   if (!picked?.length) return;
   await runImportLocal([picked[0].fsPath]);
 }
 
 /**
- * Shared import flow — converts locally saved .mht/.mhtml web archives with NO
- * sign-in (core src/local/mht.ts). Each source path (file or folder) is
- * expanded to its .mht files, then the output folder is chosen, and each
+ * Shared import flow — converts locally saved .mht/.mhtml web archives and
+ * .one section files with NO sign-in (core src/local/). Each source path (file or
+ * folder) is expanded to its local files, then the output folder is chosen, and each
  * file runs under <outDir>/<fileBase>/ with the usual format settings.
  */
 async function runImportLocal(sourcePaths: string[]): Promise<void> {
   const s = settings();
   const files: string[] = [];
   for (const p of sourcePaths) {
-    try {
-      files.push(...(await collectMhtFiles(p)));
-    } catch (err) {
-      output.appendLine(`Skipping ${p}: ${(err as Error).message}`);
-      vscode.window.showWarningMessage(`Skipped ${path.basename(p)}: ${(err as Error).message}`);
+    // a picked file may be either type — each collector throws on the other
+    // type, so collect each defensively
+    for (const collect of [collectMhtFiles, collectOneFiles]) {
+      try {
+        files.push(...(await collect(p)));
+      } catch (err) {
+        output.appendLine(`Skipping ${p} for ${collect.name}: ${(err as Error).message}`);
+      }
     }
   }
   if (files.length === 0) {
-    vscode.window.showWarningMessage("No .mht/.mhtml files found in the selection.");
+    vscode.window.showWarningMessage("No .mht/.mhtml/.one files found in the selection.");
     return;
   }
   const onConflict = await resolveOnConflict(s);
@@ -335,19 +339,27 @@ async function runImportLocal(sourcePaths: string[]): Promise<void> {
           });
           output.appendLine(`Importing ${file}`);
           try {
-            const r = await convertMhtFile(file, {
-              outDir,
-              defaultTitle: path.basename(file, path.extname(file)),
-              frontmatter: s.frontmatter,
-              highlightStyle: s.highlightStyle,
-              codeLanguageDetection: s.codeLanguageDetection,
-              codeLanguageConfidence: s.codeLanguageConfidence,
-              codeLanguageExclude: s.codeLanguageExclude,
-              sqlDialects: s.sqlDialects,
-              downloadResources: s.downloadResources,
-              onConflict,
-              log: (m) => output.appendLine(m),
-            });
+            const isOne = file.toLowerCase().endsWith(".one");
+            const r = isOne
+              ? await convertOneFile(file, {
+                  outDir,
+                  frontmatter: s.frontmatter,
+                  onConflict,
+                  log: (m) => output.appendLine(m),
+                })
+              : await convertMhtFile(file, {
+                  outDir,
+                  defaultTitle: path.basename(file, path.extname(file)),
+                  frontmatter: s.frontmatter,
+                  highlightStyle: s.highlightStyle,
+                  codeLanguageDetection: s.codeLanguageDetection,
+                  codeLanguageConfidence: s.codeLanguageConfidence,
+                  codeLanguageExclude: s.codeLanguageExclude,
+                  sqlDialects: s.sqlDialects,
+                  downloadResources: s.downloadResources,
+                  onConflict,
+                  log: (m) => output.appendLine(m),
+                });
             t.pages += r.pages;
             t.images += r.images;
             t.attachments += r.attachments;
