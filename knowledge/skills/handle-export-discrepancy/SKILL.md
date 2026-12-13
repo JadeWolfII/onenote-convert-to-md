@@ -31,7 +31,9 @@ Workflow proven on the past reported cases:
 7. **Document**: add a row to the README "Known limitations & reported
    discrepancies" table (fixed vs. known limitation); Graph-API limits go to
    `knowledge/reference/graph-html-limitations.md`, vault-side quirks to
-   `knowledge/reference/obsidian-quirks.md`; update the ROADMAP test count;
+   `knowledge/reference/obsidian-quirks.md`; follow
+   `knowledge/prompts/known_limitations.md` for where each kind of limitation
+   belongs; update the ROADMAP test count;
    append a journal session in `knowledge/journal/YYYY-MM-DD.md`.
 8. **No guessing**: if the information is simply absent from the Graph HTML
    (e.g. tab-indent dropped, flat to-do paragraphs), record it as a known

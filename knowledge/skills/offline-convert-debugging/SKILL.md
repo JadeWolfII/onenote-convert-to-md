@@ -49,4 +49,8 @@ first). Keep real user files out of the repo: scratch work goes to
    next to `_source/` where the original note lives.
 
 7. **Document**: journal session in `knowledge/journal/YYYY-MM-DD.md`, test
-   count in `knowledge/reference/commands.md` + `project_overview.md`.
+   count in `knowledge/reference/commands.md` + `project_overview.md`; if the
+   investigation surfaced a known limitation (information absent from the
+   source format), record it per `knowledge/prompts/known_limitations.md`
+   (README Known limitations / feature doc / extension README /
+   `knowledge/reference/`).

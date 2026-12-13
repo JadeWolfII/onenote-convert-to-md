@@ -42,6 +42,12 @@ diffs minimal, preserve useful content, never delete history (superseded
 plans archive into `plans/used or old planned/`), and record meaningful
 knowledge changes in the journal.
 
+When a known limitation is discovered (user report, format investigation,
+debugging that proves the source data lacks the information), record it in
+the same session per `prompts/known_limitations.md` — README Known
+limitations, the feature doc / extension README, `reference/` detail, and
+the journal.
+
 ## Communication
 
 Concise and direct: lead with the outcome, keep routine replies short, no

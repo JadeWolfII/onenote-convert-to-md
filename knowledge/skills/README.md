@@ -42,6 +42,10 @@ Instructions the agent follows when the skill is loaded...
   document in README/reference/journal
 - `implement-plan-step/` — work on a ROADMAP plan step: implement + test +
   verify, then update plan doc, ROADMAP and journal in the same session
+- `refactor-for-readability/` — clean-code readability refactor
+  (behavior-preserving): baseline snapshot, file splits with barrel,
+  stepdown ordering, intention-revealing names, why-only comments, verified
+  by tests + output diffs after every step
 - `offline-convert-debugging/` — user reports a wrong conversion and a
   `_source/<page>.html` dump exists: reproduce offline with the `convert`
   command, diagnose from the stored HTML, fix + regression-test on the saved

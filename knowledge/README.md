@@ -13,7 +13,9 @@ holds only the material the agent works from.
 - `prompts/` — reusable agent rules/prompts: `development_journal.md` (the
   journal rule), `planning_rule.md` (how plans are written),
   `working_agreements.md` (user-set approval rules: read-only vs.
-  propose-first), `first_setup_interview.md` (interview the user when a
+  propose-first), `known_limitations.md` (record discovered limitations in
+  README / feature docs / extension README / `reference/`), 
+  `first_setup_interview.md` (interview the user when a
   project is created from the template)
 - `journal/` — development journal: chronological record of work, one file
   per day (`YYYY-MM-DD.md`), maintained per `prompts/development_journal.md`

@@ -64,6 +64,13 @@ separate workstream (a hand-written MS-ONESTORE reader).
 
 ## Tips
 
+- **Known limitation — flat output:** a whole-notebook `.mht` contains no
+  section/subpage hierarchy (pages appear as a flat run of titles in
+  navigation order; `filelist.xml` lists only embedded files), so all pages
+  land in one `<out>/<fileBase>/` folder, unlike the Graph export's
+  `<notebook>/<section>/<page>.md` tree. Workaround: in OneNote export each
+  **section** separately as its own `.mht` and import the folder — each file
+  then gets its own subfolder.
 - Duplicate page titles inside one `.mht` get a `-2`, `-3`, … suffix on the
   `.md` file name.
 - A single-page `.mht` (one page saved as web archive) keeps the file's base

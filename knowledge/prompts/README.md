@@ -12,6 +12,9 @@ Current prompts:
 - `working_agreements.md` — user-set working agreements: what is read-only
   (no approval) vs. what must be proposed first (DB DDL/DML, git pushes,
   deploys, installs, destructive commands, ...)
+- `known_limitations.md` — when a known limitation is discovered, record it
+  in the appropriate places (README, feature docs, extension README,
+  `../reference/`, journal)
 - `first_setup_interview.md` — the interview the agent runs with the user
   when a project is created from this template (fills in all placeholders)
 

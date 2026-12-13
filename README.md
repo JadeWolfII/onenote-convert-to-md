@@ -127,10 +127,15 @@ Mostly limits of what the Graph API serializes into page HTML (details in
   levels are probed server-side instead
 - Visual-only layout (floating text boxes, absolute positioning) exports as
   separated blocks
+- Local `.mht` imports are flat: a whole-notebook web archive contains no
+  section/subpage hierarchy (only the page titles in navigation order), so
+  all pages land in one `<out>/<fileBase>/` folder — export each section as
+  its own `.mht` to get one folder per section (details in
+  `docs/local_files.md`)
 
 ## Development
 
-- `npm test` — `node:test` suite (180 tests), no build step
+- `npm test` — `node:test` suite (214 tests), no build step
 - `src/` — converter core (`graph/` client+auth, `export.ts`,
   `html-to-md.ts`, `frontmatter.ts`, `config.ts`, `args.ts`, `cli.ts`)
 - `tests/`, `docs/`, `vscode-extension/`, `knowledge/` (AI workspace:

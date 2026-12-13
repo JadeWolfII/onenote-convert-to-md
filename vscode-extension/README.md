@@ -31,6 +31,12 @@ The Markdown layout is identical to the companion CLI (`onenote-convert-to-md`).
     `_attachments/`); the empty view shows a welcome message with the same
     commands. Attachments not embedded in the .mht are still listed under
     `## Attachments` with a "not imported: missing in the .mht export" note.
+  - **Known limitation:** a whole-notebook `.mht` stores no section/subpage
+    hierarchy (only page titles in navigation order), so all its pages land
+    in the single `<fileBase>/` folder — unlike the Graph export's
+    `<notebook>/<section>/<page>.md` tree. To get one folder per section,
+    export each section from OneNote as its own `.mht` and use **Import
+    local folder…**.
 - **Export**: 
   - pages for exported in following structure:
     - `<out>/<notebook>/<section>/<page>.md` (section groups nest as folders; a page with subpages becomes a folder with a same-named `.md` inside)
