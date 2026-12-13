@@ -7,6 +7,17 @@ CLI in the repo root rides along and is tagged with the same versions.
 
 ## [1.0.1] — 2026-12-13
 
+### Added
+
+- **New `onConflict: "update"` policy** (`--on-conflict update`,
+  `export.onConflict`, VS Code `onenoteConvert.onConflict` + QuickPick) —
+  cp -u semantics: an existing output file is overwritten only when the
+  source is strictly newer, otherwise it is skipped. Page files compare the
+  source file's mtime (`.mht`/`.one`/`.onepkg` local imports) or the Graph
+  page's `lastModifiedDateTime` (exports) against the existing `.md`'s
+  mtime; without a source timestamp (downloaded images/attachments) it
+  conservatively skips.
+
 ### Fixed
 
 - LZX decoder edge case in `.onepkg` extraction: an uncompressed block ending

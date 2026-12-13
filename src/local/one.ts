@@ -13,9 +13,15 @@ import { renderOnePage } from "./one-md.ts";
 
 export interface LocalOneOptions {
   outDir: string;
-  onConflict?: "skip" | "overwrite" | "rename";
+  onConflict?: "skip" | "overwrite" | "rename" | "update";
   frontmatter?: boolean;
   log?: (msg: string) => void;
+  /**
+   * mtime of the source file (the `.one`, or the `.onepkg` for package
+   * entries) — used by onConflict "update" to compare against existing
+   * output files.
+   */
+  sourceMtime?: number;
 }
 
 export interface LocalOneResult {
@@ -31,7 +37,11 @@ export interface LocalOneResult {
  * `defaultTitle` is used for the section name (usually the file base name).
  */
 export async function convertOneFile(oneFile: string, opts: LocalOneOptions): Promise<LocalOneResult> {
-  return convertOneData(path.basename(oneFile, path.extname(oneFile)), await fs.readFile(oneFile), opts);
+  const sourceMtime = (await fs.stat(oneFile)).mtimeMs;
+  return convertOneData(path.basename(oneFile, path.extname(oneFile)), await fs.readFile(oneFile), {
+    ...opts,
+    sourceMtime: opts.sourceMtime ?? sourceMtime,
+  });
 }
 
 /**
@@ -54,7 +64,7 @@ export async function convertOneData(name: string, data: Buffer, opts: LocalOneO
   let skipped = 0;
   for (const page of section.pages) {
     const pageBase = uniqueName(usedNames, sanitizeFilename(page.title) || "Untitled");
-    const mdFile = resolveConflict(path.join(dir, `${pageBase}.md`), onConflict);
+    const mdFile = resolveConflict(path.join(dir, `${pageBase}.md`), onConflict, opts.sourceMtime);
     if (mdFile === null) {
       skipped++;
       log(`skip: ${page.title} (exists)`);

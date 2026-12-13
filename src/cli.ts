@@ -46,7 +46,8 @@ Options (both "--flag value" and "--flag=value" forms work):
   --all            Export all notebooks (batch)
   --config         Settings file path (default: ${DEFAULT_CONFIG_PATH} in the cwd, if present; leading ~ expanded)
   --dry-run        Report what would be exported (manifest + diff vs history), write nothing
-  --on-conflict    Policy for existing output files: skip (default) | overwrite | rename
+  --on-conflict    Policy for existing output files: skip (default) | overwrite | rename | update
+                   (update = overwrite only when the source is newer than the existing file, cp -u)
   --sections       Comma-separated section names/ids to export (default: all)
   --frontmatter / --no-frontmatter   YAML frontmatter per page (default: on)
   --link-style     relative (default) | wikilinks — internal page link style
@@ -85,7 +86,7 @@ it, built-in defaults apply last. Keys are grouped by category (the old flat
 form still works; "debugSource" warns to use debug.saveSourceHtmlFiles):
   "auth":    clientId
   "export":  notebook, outDir, all, sections (string[]),
-             onConflict ("skip" | "overwrite" | "rename"), dryRun
+             onConflict ("skip" | "overwrite" | "rename" | "update"; update = overwrite only when the source file is newer), dryRun
   "format":  frontmatter, noteNameAsTitle, importYamlProperties,
              linkStyle ("relative" | "wikilinks"), highlightStyle ("mark" | "color"),
              codeLanguageDetection ("thorough" | "marked" | "aggressive" (experimental) | "off"),
@@ -157,7 +158,7 @@ async function main(): Promise<void> {
     }
     return value as T | undefined;
   };
-  const onConflict = enumArg(args.onConflict ?? config.onConflict, ["skip", "overwrite", "rename"], "--on-conflict");
+  const onConflict = enumArg(args.onConflict ?? config.onConflict, ["skip", "overwrite", "rename", "update"], "--on-conflict");
   const linkStyle = enumArg(args.linkStyle ?? config.linkStyle, ["relative", "wikilinks"], "--link-style");
   const highlightStyle = enumArg(args.highlightStyle ?? config.highlightStyle, ["mark", "color"], "--highlight-style");
   const codeLanguageDetection = enumArg(

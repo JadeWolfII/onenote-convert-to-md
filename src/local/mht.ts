@@ -216,6 +216,7 @@ export async function convertMhtFile(
 ): Promise<LocalMhtResult> {
   const log = opts.log ?? (() => {});
   const onConflict = opts.onConflict ?? "skip";
+  const sourceMtime = (await fs.stat(mhtFile)).mtimeMs;
   const base = path.basename(mhtFile, path.extname(mhtFile));
   const doc = parseMht(await fs.readFile(mhtFile));
   const pages = splitMhtPages(doc.html);
@@ -259,7 +260,7 @@ export async function convertMhtFile(
   let skipped = 0;
   for (const page of pageList) {
     const pageBase = uniqueName(usedNames, sanitizeFilename(page.title) || "Untitled");
-    const mdFile = resolveConflict(path.join(dir, `${pageBase}.md`), onConflict);
+    const mdFile = resolveConflict(path.join(dir, `${pageBase}.md`), onConflict, sourceMtime);
     if (mdFile === null) {
       skipped++;
       log(`skip: ${page.title} (exists)`);

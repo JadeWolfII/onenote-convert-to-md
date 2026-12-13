@@ -11,7 +11,7 @@
 // cannot be downloaded and keep their original src/href.
 
 import fs from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import {
   encodeMdPath,
@@ -26,7 +26,7 @@ export type ResourceFetcher = (
   url: string,
 ) => Promise<{ data: Buffer; contentType: string | null }>;
 
-export type ConflictPolicy = "skip" | "overwrite" | "rename";
+export type ConflictPolicy = "skip" | "overwrite" | "rename" | "update";
 
 /**
  * Per-directory naming/dedupe state, shared by pages that write into the
@@ -216,15 +216,22 @@ export async function downloadPageResources(
 /**
  * Resolves a planned output file against an existing one per the conflict
  * policy: null to skip (policy "skip" and the file exists). "rename" picks
- * the first free `<stem>-<n><ext>` variant.
+ * the first free `<stem>-<n><ext>` variant. "update" (cp -u semantics)
+ * overwrites only when `sourceMtimeMs` is strictly newer than the existing
+ * file's mtime; without a source timestamp it conservatively skips.
  */
 export function resolveConflict(
   absFile: string,
   policy: ConflictPolicy,
+  sourceMtimeMs?: number,
 ): string | null {
   if (policy === "overwrite") return absFile;
   if (!existsSync(absFile)) return absFile;
   if (policy === "skip") return null;
+  if (policy === "update") {
+    if (sourceMtimeMs === undefined) return null;
+    return sourceMtimeMs > statSync(absFile).mtimeMs ? absFile : null;
+  }
   const ext = path.extname(absFile);
   const stem = absFile.slice(0, -ext.length);
   let n = 2;

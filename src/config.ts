@@ -10,7 +10,7 @@
 //   {
 //     "auth":    { "clientId": "…" },
 //     "export":  { "notebook": "…", "all": false, "outDir": "./onenote-export",
-//                  "sections": [], "onConflict": "skip", "dryRun": false },
+//                  "sections": [], "onConflict": "skip", "dryRun": false },  // update = overwrite only when the source is newer
 //     "format":  { "frontmatter": true, "noteNameAsTitle": true,
 //                  "importYamlProperties": true, "linkStyle": "relative",
 //                  "highlightStyle": "mark", "codeLanguageDetection": "marked",
@@ -46,7 +46,7 @@ export interface ConfigFile {
    */
   highlightStyle?: "mark" | "color";
   /** Conflict policy for existing output files (default: "skip"). */
-  onConflict?: "skip" | "overwrite" | "rename";
+  onConflict?: "skip" | "overwrite" | "rename" | "update";
   /** Report what would be exported without writing anything (default: false). */
   dryRun?: boolean;
   /** Export all notebooks (batch) instead of one (default: false). */
@@ -110,7 +110,7 @@ const BOOLEAN_KEYS = ["frontmatter", "dryRun", "all", "noteNameAsTitle", "import
 const ENUMS: Record<string, readonly string[]> = {
   linkStyle: ["relative", "wikilinks"],
   highlightStyle: ["mark", "color"],
-  onConflict: ["skip", "overwrite", "rename"],
+  onConflict: ["skip", "overwrite", "rename", "update"],
   codeLanguageDetection: ["thorough", "marked", "aggressive", "off"],
 };
 /** Numeric keys validated to be a finite number (optionally range-checked below). */

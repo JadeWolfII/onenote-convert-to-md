@@ -56,7 +56,7 @@ The Markdown layout is identical to the companion CLI (`onenote-convert-to-md`).
   - opens a read-only document listing every page/image/attachment with its target path plus the diff vs. the previous export.
 - **Safe re-runs**: each export writes `.onenote-export.json` (sha1 per
   output file) into the notebook folder
-  -  the next run reports `N added, N changed, N unchanged, N removed` in the "OneNote Export" output channel. Existing files are kept by default (`skip`); `overwrite` rewrites (hand-added YAML properties survive), `rename` writes `<name>-2.md` next to them.
+  -  the next run reports `N added, N changed, N unchanged, N removed` in the "OneNote Export" output channel. Existing files are kept by default (`skip`); `overwrite` rewrites (hand-added YAML properties survive), `rename` writes `<name>-2.md` next to them, `update` overwrites only when the source is newer than the existing file (cp -u semantics — Graph page `lastModifiedDateTime` vs. the `.md`'s mtime for exports; the source file's mtime for local `.mht`/`.one`/`.onepkg` imports; assets without a source timestamp are kept).
 - **Reliability**: Graph calls retry on 429/5xx with backoff
   - a failed page is skipped with a warning and counted, not aborting the export. Long runs show progress and are cancellable.
 
@@ -107,7 +107,7 @@ The Markdown layout is identical to the companion CLI (`onenote-convert-to-md`).
 | `onenoteConvert.linkStyle` | `relative` | internal page links → relative `.md` links or `[[wikilinks]]` |
 | `onenoteConvert.highlightStyle` | `mark` | highlights as `==text==` or `<mark>` keeping the color |
 | `onenoteConvert.frontmatter` | `true` | YAML frontmatter per page |
-| `onenoteConvert.onConflict` | `""` | existing-file policy `skip`/`overwrite`/`rename`; empty = ask per run |
+| `onenoteConvert.onConflict` | `""` | existing-file policy `skip`/`overwrite`/`rename`/`update` (update = overwrite only when the source is newer, cp -u); empty = ask per run |
 | `onenoteConvert.defaultOutDir` | `""` | prefills the output-folder picker (`~` expanded) |
 | `onenoteConvert.codeLanguageDetection` | `marked` | language tag on code fences: `marked` (OneNote-marked only) / `thorough` (also plain-text pastes) / `aggressive` (experimental) / `off` |
 | `onenoteConvert.codeLanguageConfidence` | `0.2` | minimum ML detection confidence (0–1) for a language tag |

@@ -76,7 +76,7 @@ export interface ExportOptions {
    * keep the existing file and report it), "overwrite" (rewrite it), "rename"
    * (write next to it as `<name>-2<ext>`, …).
    */
-  onConflict?: "skip" | "overwrite" | "rename";
+  onConflict?: "skip" | "overwrite" | "rename" | "update";
   /**
    * Report what would be exported (manifest + diff vs. the previous export
    * history) without writing anything (default: false).
@@ -399,7 +399,8 @@ export async function exportNotebook(
       // Conflict policy for the page file is resolved now (plan pass) so
       // that renamed targets are what internal links point to.
       if (!dryRun) {
-        const target = resolveConflict(absFile, onConflict);
+        const srcMtime = node.page.lastModifiedDateTime ? Date.parse(node.page.lastModifiedDateTime) : undefined;
+        const target = resolveConflict(absFile, onConflict, srcMtime);
         if (target === null) node.skipWrite = true;
         else if (target !== absFile) {
           node.out.absFile = target;

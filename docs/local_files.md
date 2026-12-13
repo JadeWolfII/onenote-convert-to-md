@@ -54,7 +54,7 @@ returns) plus the embedded images as binary parts. The importer:
 ## Options
 
 `local` reuses the usual format flags: `--frontmatter` / `--no-frontmatter`,
-`--highlight-style`, `--on-conflict` (`skip` default / `overwrite` / `rename`
+`--highlight-style`, `--on-conflict` (`skip` default / `overwrite` / `rename` / `update` — `update` overwrites a page only when the source `.mht`/`.one`/`.onepkg` file is newer than the existing `.md`)
 for existing `.md` files), `--code-language-detection` /
 `--code-language-confidence` / `--code-language-exclude` / `--sql-dialects`.
 `--out` defaults to `./onenote-export`. Passing a directory converts every

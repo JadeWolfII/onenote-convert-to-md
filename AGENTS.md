@@ -82,6 +82,8 @@ material (commands, configuration, status, quirks) belongs in
   no approval.
 - Throwaway scripts, DB probe files and other scratch artifacts go in
   `knowledge/temp/` (gitignored), not in `/tmp`.
+- After every major architecture change, update `knowledge/architecture/`
+  (`application_structure.md`, `decisions.md`) in the same session.
 
 ## Don't — never without explicit user approval
 

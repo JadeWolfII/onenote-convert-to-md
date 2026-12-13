@@ -183,10 +183,11 @@
             "",
             "skip",
             "overwrite",
-            "rename"
+            "rename",
+            "update"
           ],
           "default": "",
-          "description": "What to do when an output file already exists: skip (keep it), overwrite, or rename (write <name>-2.md). Empty = ask before every export."
+          "description": "What to do when an output file already exists: skip (keep it), overwrite, rename (write <name>-2.md), or update (overwrite only when the source is newer, cp -u semantics). Empty = ask before every export."
         },
         "onenoteConvert.defaultOutDir": {
           "type": "string",

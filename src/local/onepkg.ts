@@ -38,12 +38,13 @@ export async function convertOnepkgFile(onepkgFile: string, opts: LocalOneOption
     throw new Error(`${path.basename(onepkgFile)}: no .one section files inside the package`);
   }
   const pkgBase = path.basename(onepkgFile, path.extname(onepkgFile));
+  const sourceMtime = (await fs.stat(onepkgFile)).mtimeMs;
   const dir = path.join(opts.outDir, pkgBase);
   const total: LocalOnepkgResult = { dir, files: 0, pages: 0, images: 0, attachments: 0, skipped: 0 };
   for (const entry of oneEntries) {
     const sectionBase = path.basename(entry.name, path.extname(entry.name));
     log(`unpacking: ${entry.name} (${entry.size} bytes)`);
-    const result = await convertOneData(sectionBase, entry.data, { ...opts, outDir: dir });
+    const result = await convertOneData(sectionBase, entry.data, { ...opts, outDir: dir, sourceMtime });
     total.files++;
     total.pages += result.pages;
     total.images += result.images;

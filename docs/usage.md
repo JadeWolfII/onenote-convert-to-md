@@ -59,7 +59,7 @@ environment variable; a settings-file `clientId` also works (see below).
 | `--client-id <id>` | Entra app registration client id |
 | `--all` | export every notebook into `<out>/<notebook>/` (batch) |
 | `--dry-run` | print the manifest (pages/images/attachments with target paths) + diff vs. history; write nothing |
-| `--on-conflict <policy>` | `skip` (default) / `overwrite` / `rename` for existing output files |
+| `--on-conflict <policy>` | `skip` (default) / `overwrite` / `rename` / `update` for existing output files — `update` overwrites only when the source is newer than the existing file (cp -u) |
 | `--sections <a,b,c>` | comma-separated section names/ids to export (default: all) |
 | `--frontmatter` / `--no-frontmatter` | YAML frontmatter per page (default: on) |
 | `--link-style <style>` | `relative` (default) / `wikilinks` — internal page link style |
@@ -178,7 +178,7 @@ cp onenote-convert-md.example.json .onenote-convert-md.json   # then edit
 | `format.noteNameAsTitle` | boolean | `true` | — | use the note name as the page's `#` H1 title |
 | `format.linkStyle` | `"relative"` \| `"wikilinks"` | `"relative"` | `--link-style` | internal `onenote:` page links → relative `.md` links or `[[Page Title]]` |
 | `format.highlightStyle` | `"mark"` \| `"color"` | `"mark"` | `--highlight-style` | highlights as `==text==`, or keep the color as `<mark style="background-color:…">` |
-| `export.onConflict` | `"skip"` \| `"overwrite"` \| `"rename"` | `"skip"` | `--on-conflict` | what to do when an output file already exists (pages, images, attachments) |
+| `export.onConflict` | `"skip"` \| `"overwrite"` \| `"rename"` \| `"update"` | `"skip"` | `--on-conflict` | what to do when an output file already exists (pages, images, attachments); `"update"` = overwrite only when the source is newer (pages use the source file's mtime / the Graph `lastModifiedDateTime`; without a source timestamp it skips) |
 | `export.dryRun` | boolean | `false` | `--dry-run` | manifest + diff report, writes nothing |
 | `format.codeLanguageDetection` | `"marked"` \| `"thorough"` \| `"aggressive"` \| `"off"` | `"marked"` | `--code-language-detection` | language tag on code via ML detection — renderer-identified fences (monospace/`<pre>`); `"thorough"` additionally tests whole plain-text segments (```` ```sql ````); `"aggressive"` = experimental, not recommended |
 | `format.codeLanguageConfidence` | number 0–1 | `0.2` | `--code-language-confidence` | minimum detection confidence; use ≥ 0.5 with scope `aggressive` |

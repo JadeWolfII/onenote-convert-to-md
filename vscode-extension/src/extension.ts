@@ -35,7 +35,7 @@ interface ExtSettings {
   linkStyle: "relative" | "wikilinks";
   highlightStyle: "mark" | "color";
   frontmatter: boolean;
-  onConflict: "" | "skip" | "overwrite" | "rename";
+  onConflict: "" | "skip" | "overwrite" | "rename" | "update";
   defaultOutDir: string;
   codeLanguageDetection: "thorough" | "marked" | "aggressive" | "off";
   codeLanguageConfidence: number;
@@ -50,7 +50,7 @@ function settings(): ExtSettings {
     linkStyle: c.get<"relative" | "wikilinks">("linkStyle") ?? "relative",
     highlightStyle: c.get<"mark" | "color">("highlightStyle") ?? "mark",
     frontmatter: c.get<boolean>("frontmatter") ?? true,
-    onConflict: c.get<"" | "skip" | "overwrite" | "rename">("onConflict") ?? "",
+    onConflict: c.get<"" | "skip" | "overwrite" | "rename" | "update">("onConflict") ?? "",
     defaultOutDir: c.get<string>("defaultOutDir") ?? "",
     codeLanguageDetection:
       c.get<"thorough" | "marked" | "aggressive" | "off">("codeLanguageDetection") ?? "marked",
@@ -68,17 +68,18 @@ function expandHome(p: string): string {
 }
 
 /** Conflict policy: the setting when set, otherwise ask per run (default skip). */
-async function resolveOnConflict(s: ExtSettings): Promise<"skip" | "overwrite" | "rename"> {
+async function resolveOnConflict(s: ExtSettings): Promise<"skip" | "overwrite" | "rename" | "update"> {
   if (s.onConflict) return s.onConflict;
   const pick = await vscode.window.showQuickPick(
     [
       { label: "skip", description: "keep existing files (default)" },
       { label: "overwrite", description: "rewrite existing files" },
       { label: "rename", description: "write <name>-2.md next to existing files" },
+      { label: "update", description: "overwrite only when the source is newer (cp -u)" },
     ],
     { title: "OneNote export — what to do with existing output files?" },
   );
-  return (pick?.label as "skip" | "overwrite" | "rename") ?? "skip";
+  return (pick?.label as "skip" | "overwrite" | "rename" | "update") ?? "skip";
 }
 
 async function updateStatusBar(): Promise<void> {

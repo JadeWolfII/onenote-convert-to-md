@@ -63,6 +63,43 @@ Context: what was decided, why, what was rejected. Sources: journal
 - `debug.saveSourceHtmlFiles` writes `_source/<page>.html` per page for
   offline inspection; the `convert` command reuses those.
 
+## Local offline files (`src/local/`, `local` command + extension import pickers)
+
+- **Three input families, one renderer** (2026-12-12): `.mht`/`.mhtml` web
+  archives, `.one` section files, `.onepkg` packages — all feed the same
+  html-to-md/one-md renderers and the same `onConflict` policy. Output:
+  `<out>/<fileBase>/`, `<out>/<sectionBase>/`, `<out>/<pkgBase>/<sectionBase>/`.
+- **Modern `.one`/`.onetoc2` are MS-ONESTORE revision stores, NOT OLE/CFB**
+  (magic `E4525C7B-…`), and their object data chunks are **NOT compressed** —
+  the `0x80000000` leader is the ObjectSpaceObjectStreamHeader (Count=0,
+  OsidStreamNotPresent). Parser ported from MIT-licensed bonzewu/onenote.
+  Encrypted sections and OneDrive FSSHTTPB files fail with a clear error.
+- **`.onepkg` = Microsoft Cabinet (MSCF)**. Real files use **LZX** (window
+  2^18 in the wild), so `local/lzx.ts` is a decoder ported from libarchive's
+  BSD-2-licensed `archive_read_support_format_cab.c` (npm options were junk or
+  GPL). LZX specifics that matter: window persists across CFDATA blocks,
+  blocks may span CFDATA boundaries, bit cache resets byte-aligned per
+  CFDATA. Stored + MSZIP (per-block "CK" + raw deflate) also supported;
+  Quantum and multi-part cabinets → clear error. Spec PDFs stay in gitignored
+  `knowledge/temp/` (Microsoft Open Specs license); links in
+  `knowledge/reference/microsoft-open-specs.md`.
+- **Attachments render hoisted**: inline `[name](#attachments)` cross-links
+  plus a trailing deduped `## Attachments` section — same shape as the
+  Graph export (2026-12-12).
+- **Tests never read gitignored sample files** (2026-12-13, user code-review):
+  synthetic cabinets/LZX streams are built in-test; `knowledge/temp/` is
+  scratch only.
+
+## Conflict policy (`onConflict`)
+
+- **Policies: `skip` (default) / `overwrite` / `rename` / `update`**
+  (2026-12-13). `update` = cp -u semantics: overwrite an existing output file
+  only when the source is strictly newer (equal → skip). Source timestamp
+  per source kind: file mtime for local imports (`.mht`/`.one`/`.onepkg` via
+  `LocalOneOptions.sourceMtime`), Graph `lastModifiedDateTime` for exported
+  pages. Assets (downloaded images/attachments) have no source timestamp →
+  under `update` they are conservatively skipped.
+
 ## Config / CLI
 
 - **Settings file grouped** into `auth`/`export`/`format`/`debug`/`convert`;
@@ -80,3 +117,7 @@ Context: what was decided, why, what was rejected. Sources: journal
   without explicit go-ahead; scratch files in `knowledge/temp/` (gitignored).
 - Journal updated after meaningful work; ROADMAP updated in the same session
   when a plan changes status.
+- **Architecture docs are updated in the same session as the change**: after
+  every major architecture change (new module/subsystem, changed data flow,
+  new input format, new policy), refresh `application_structure.md` /
+  `decisions.md` here — never leave them stale.

@@ -74,7 +74,7 @@ CLI flag  >  settings file  >  environment variable  >  built-in default
 | `--client-id <id>` | `auth.clientId` | Entra app registration client id |
 | `--all` | `export.all` | export **all** notebooks (batch) into `<out>/<notebook>/` |
 | `--dry-run` | `export.dryRun` | manifest + diff report, write nothing |
-| `--on-conflict <policy>` | `export.onConflict` | `skip` \| `overwrite` \| `rename` for existing files |
+| `--on-conflict <policy>` | `export.onConflict` | `skip` \| `overwrite` \| `rename` \| `update` (overwrite only when the source is newer) for existing files |
 | `--sections <a,b,c>` | `export.sections` | comma-separated section names/ids to export (default: all) |
 | `--frontmatter` / `--no-frontmatter` | `format.frontmatter` | YAML frontmatter per page (default: on) |
 | `--link-style <style>` | `format.linkStyle` | `relative` \| `wikilinks` |
