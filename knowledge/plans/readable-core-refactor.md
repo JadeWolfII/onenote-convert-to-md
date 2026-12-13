@@ -42,19 +42,32 @@ linter/formatter for consistency.
    rename instead.
 5. **Extract small functions** where a function does more than one thing
    (name contains "and"/"or" test); keep pure where possible.
-6. **Comments pass**: delete what-restating comments, shorten verbose ones,
+6. **Smart rewrites**: merge duplicated blocks into one well-named function
+   (only truly identical copies or one obvious parameter apart — no
+   force-fitting near-duplicates); simplify bloated blocks with early
+   returns, guard clauses, extraction. Stop when a senior engineer would not
+   call it overcomplicated.
+7. **Dead code removal**: always remove code this refactor orphaned
+   (unused imports/variables/functions); pre-existing dead code only when
+   inside a block already being rewritten — verify "dead" by grep + tests,
+   mention anything left in place.
+8. **Comments pass**: delete what-restating comments, shorten verbose ones,
    keep/curate why-comments (OneNote quirks: `&#160;`, U+FFFC, layout tables,
    hanging indents, `data-tag` …). Move long format explanations to
    `knowledge/reference/` only if they outgrow a comment.
-7. **Same treatment for `export.ts`**, then follow-ups: `code-lang.ts`,
+9. **Same treatment for `export.ts`**, then follow-ups: `code-lang.ts`,
    `local/mht.ts`, `cli.ts`, then the small files — one file per step, tests
    green + baseline diff clean after each.
-8. **Verify extension still builds**: `cd vscode-extension && npm run
-   compile` (esbuild bundle) + `tsc --noEmit`; package a `.vsix` only if the
-   user asks.
-9. **Bookkeeping**: update ROADMAP state line per step; journal session;
-   update `knowledge/reference/commands.md` test count if it changes;
-   `docs/` only if user-visible behavior changed (it must not).
+10. **Verify extension still builds**: `cd vscode-extension && npm run
+    compile` (esbuild bundle) + `tsc --noEmit`; package a `.vsix` only if the
+    user asks.
+11. **Bookkeeping**: update ROADMAP state line per step; journal session;
+    update `knowledge/reference/commands.md` test count if it changes;
+    `docs/` only if user-visible behavior changed (it must not).
+
+The generic workflow (incl. smart rewrites and dead-code rules with
+pitfalls) is captured in the skill `knowledge/skills/refactor-for-readability/` —
+load it when executing this plan.
 
 ## Challenges & mitigations
 

@@ -13,9 +13,10 @@ OBSOLETE (archived into `used or old planned/`).
 - `readable-core-refactor.md` — **DRAFT** (proposed 2026-12-12): clean-code
   refactor of the converter core (html-to-md.ts, export.ts first; file splits
   allowed with barrel re-export, stepdown ordering, intention-revealing
-  names, why-only comments; behavior-preserving, 214 tests green + baseline
-  output diff after every step; then code-lang.ts / mht.ts / cli.ts).
-  Next step: user approves the plan.
+  names, dedup + simplification of bloated blocks, dead-code removal,
+  why-only comments; behavior-preserving, 214 tests green + baseline output
+  diff after every step; then code-lang.ts / mht.ts / cli.ts). Workflow per
+  skill `refactor-for-readability`. Next step: user approves the plan.
 - `local-one-section-files.md` — **DRAFT** (proposed 2026-12-12): support
   `.one` section/backup files in the `local` command — needs a hand-written
   MS-ONESTORE revision-store reader + MS-ONE XML → MD mapper (spike findings:

@@ -28,20 +28,37 @@ functions, prefer pure functions, comments explain *why* not *what*.
 3. **Reorder per stepdown rule** within each file/module.
 4. **Rename for intent**; extract small functions where a name contains
    "and"/"or" (two responsibilities).
-5. **Comments pass**: delete what-restating comments, shorten verbose ones,
+5. **Smart rewrites**: merge duplicated blocks into one well-named function
+   (only when the copies are truly identical or differ in one obvious
+   parameter — don't force-fit near-duplicates), and simplify bloated
+   blocks: early returns instead of nested ifs, guard clauses, extract
+   loop bodies, replace conditionals with polymorphism-free simple maps/
+   lookups where it reads better. Simplify until a senior engineer would
+   not call it overcomplicated — then stop.
+6. **Dead code removal**: remove code your refactor orphaned (unused
+   imports/variables/functions it made unreachable) — always. For
+   *pre-existing* dead code, remove it only when the user asked for dead
+   code cleanup or it sits inside a block you are already rewriting;
+   verify "dead" by grep for usages + the test suite, and mention anything
+   left in place rather than deleting it silently.
+7. **Comments pass**: delete what-restating comments, shorten verbose ones,
    keep why-comments (format quirks, non-obvious constraints). Move long
    explanations to `knowledge/reference/` docs, don't leave them inline.
-6. **Verify after every file**: full test suite green (no test edits unless
+8. **Verify after every file**: full test suite green (no test edits unless
    intended output changed), typecheck, and diff outputs vs. the baseline —
    only intended lines may differ (ideally none).
-7. **If the project has a bundled consumer** (e.g. a VS Code extension over
+9. **If the project has a bundled consumer** (e.g. a VS Code extension over
    the core): verify its compile/bundle still works after the split.
-8. **Bookkeeping in the same session**: update the plan doc + ROADMAP state
-   line per step, journal session, and reference docs (test counts) if they
-   changed. Never run git commits — the user handles git.
+10. **Bookkeeping in the same session**: update the plan doc + ROADMAP state
+    line per step, journal session, and reference docs (test counts) if they
+    changed. Never run git commits — the user handles git.
 
 ## Pitfalls
 
 - Silent behavior drift — always diff against the baseline snapshot.
 - Losing "why" knowledge — curate quirks comments, don't bulk-delete.
 - Barrel churn — keep one public entry file; consumers' imports unchanged.
+- Over-merging duplicates — near-duplicates that differ in more than one
+  parameter are not duplicates; forcing them together hurts readability.
+- Deleting "dead" code that isn't — always verify with grep + tests first;
+  when in doubt, leave it and mention it.
